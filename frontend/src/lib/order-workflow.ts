@@ -1,5 +1,4 @@
 /** Online order workflow: manager → kitchen → ready/dispatch, with stage locks + notifications. */
-
 export const ORDERS_KEY = 'kdc-orders';
 export const ORDERS_EVENT = 'kdc-orders-change';
 export const NOTIFY_KEY = 'kdc-order-notifications';
@@ -341,11 +340,19 @@ function stageLocked(o: OpsOrder, stage: StageKey): boolean {
 
 export function canManagerProceed(o: OpsOrder): boolean {
   const locks = o.stageLocks || {};
+
+  // Admin override takes priority
   if (locks.adminUnlocked === 'managerProceed' || locks.adminUnlocked === true) return true;
+
+  // Normal managers cannot proceed without a valid order type
+const hasOrderType = Boolean(
+  (o.orderType || '').trim() || (o.type || '').trim()
+);  if (!hasOrderType) return false;
+
   if (o.status !== 'received' && o.status !== 'accepted') return false;
+
   return !stageLocked(o, 'managerProceed');
 }
-
 export function canKitchenReady(o: OpsOrder): boolean {
   const locks = o.stageLocks || {};
   if (locks.adminUnlocked === 'kitchenReady' || locks.adminUnlocked === true) {
@@ -452,9 +459,14 @@ export function notifyOrderPlaced(order: OpsOrder) {
 }
 
 export function formatType(o: OpsOrder) {
-  const t = o.orderType || o.type || 'takeaway';
+  const t =
+    (o.orderType || '').trim() ||
+    (o.type || '').trim() ||
+    'takeaway';
+
   if (t === 'delivery') return 'Delivery';
   if (t === 'takeaway') return 'Take away';
+
   return t.replace(/_/g, ' ');
 }
 

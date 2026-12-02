@@ -2,15 +2,19 @@ import type { Page } from '@playwright/test';
 
 export class AccountPage {
   constructor(private readonly page: Page) {}
+  get currentUrl() {
+  return this.page.url();
+}
 
   async openLogin() {
     await this.page.goto('/account');
   }
 
   async openRegistration() {
-    await this.page.goto('/account?mode=register');
-  }
-
+  await this.page.goto('/account?mode=register', {
+    waitUntil: 'domcontentloaded',
+  });
+}
   get heading() {
     return this.page.getByRole('heading', { name: 'Sign up' });
   }

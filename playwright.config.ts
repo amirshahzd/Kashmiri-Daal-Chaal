@@ -1,23 +1,48 @@
 
 import { defineConfig, devices } from '@playwright/test';
+import { defineBddProject } from 'playwright-bdd';
 
 export default defineConfig({
-  testDir: './e2e',
   fullyParallel: false,
   reporter: 'list',
+
   use: {
     baseURL: 'http://127.0.0.1:3000',
     trace: 'retain-on-failure',
   },
+
   projects: [
     {
       name: 'chromium',
+      testDir: './e2e',
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      ...defineBddProject({
+        name: 'bdd-chromium',
+        features: './features/**/*.feature',
+        steps: './steps/**/*.ts',
+        featuresRoot: './features',
+      }),
       use: { ...devices['Desktop Chrome'] },
     },
   ],
-     webServer: {
+
+
+webServer: [
+  {
+    command: 'npm run dev',
+    cwd: './backend',
+    url: 'http://127.0.0.1:4001/health',
+    reuseExistingServer: !process.env.CI,
+    timeout: 120_000,
+  },
+  {
     command: 'npm run dev:web',
     url: 'http://127.0.0.1:3000',
-    reuseExistingServer: !process.env.CI,timeout: 120_000,
+    reuseExistingServer: !process.env.CI,
+    timeout: 120_000,
   },
+],
+
 });

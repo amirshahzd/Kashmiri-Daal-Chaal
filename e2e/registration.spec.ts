@@ -17,24 +17,54 @@ test('REG-001: registration page displays all required fields', async ({ page })
   await expect(accountPage.emailInput).toBeVisible();
   await expect(accountPage.passwordInput).toBeVisible();
   await expect(accountPage.confirmPasswordInput).toBeVisible();
-
-  // Assert: Check the registration button
   await expect(accountPage.createAccountButton).toBeVisible();
 });
 
 test('REG-002: registration rejects passwords that do not match', async ({ page }) => {
   const accountPage = new AccountPage(page);
+  await page.addInitScript(() => {
+  window.addEventListener('submit', (event) => {
+    const form = event.target as HTMLFormElement;
 
+    sessionStorage.setItem(
+      '__submitDebug',
+      JSON.stringify({
+        defaultPrevented: event.defaultPrevented,
+        action: form.action,
+        method: form.method,
+      })
+    );
+  });
+});
   await accountPage.openRegistration();
+  page.on('pageerror', (error) => {
+  console.log('BROWSER PAGE ERROR:', error.message);
+});
 
+page.on('console', (message) => {
+  if (message.type() === 'error') {
+    console.log('BROWSER CONSOLE ERROR:', message.text());
+  }
+});
   await accountPage.firstNameInput.fill('Test');
   await accountPage.lastNameInput.fill('Customer');
   await accountPage.phoneInput.fill('07123456789');
   await accountPage.emailInput.fill('test.customer@example.com');
   await accountPage.passwordInput.fill('Password123');
   await accountPage.confirmPasswordInput.fill('Different123');
-
+  await expect(accountPage.heading).toBeVisible();
+  page.on('framenavigated', (frame) => {
+  if (frame === page.mainFrame()) {
+    console.log('Main frame navigated to:', frame.url());
+  }
+});
   await accountPage.createAccountButton.click();
+  console.log('URL after submit:', page.url());
+  console.log(
+  'SUBMIT EVENT DEBUG:',
+  await page.evaluate(() => sessionStorage.getItem('__submitDebug'))
+);
+  await expect(accountPage.heading).toBeVisible();
 
   await expect(accountPage.errorMessage).toHaveText('Passwords do not match.');
 });
@@ -123,16 +153,14 @@ test('REG-006: registration rejects a phone number shorter than 7 characters', a
 
 test('REG-007: registration rejects an empty email address', async ({ page }) => {
   const accountPage = new AccountPage(page);
-
   await accountPage.openRegistration();
 
   await accountPage.firstNameInput.fill('Test');
   await accountPage.lastNameInput.fill('Customer');
   await accountPage.phoneInput.fill('07123456789');
-  // Deliberately leave the email field empty.
   await accountPage.passwordInput.fill('Password123');
-  await accountPage.confirmPasswordInput.fill('Password123');
-
+  await accountPage.confirmPasswordInput.fill('Different123');
+  await expect(accountPage.heading).toBeVisible();
   await accountPage.createAccountButton.click();
 
   const isMissing = await accountPage.emailInput.evaluate(
