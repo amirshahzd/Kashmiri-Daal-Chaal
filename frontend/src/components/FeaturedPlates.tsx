@@ -1,7 +1,6 @@
 'use client';
-
+import React, { useMemo } from 'react';
 import Link from 'next/link';
-import { useMemo } from 'react';
 import { useLiveMenuItems } from '@/lib/use-live-menu';
 import { MenuItemCard } from '@/components/MenuItemCard';
 
@@ -10,7 +9,6 @@ const FEATURED_ORDER = ['boiled-rice', 'chicken-pulao', 'chicken-biryani', 'sham
 /** Featured plates on home — live menu so admin-added dishes can appear app-wide. */
 export function FeaturedPlates() {
   const { items: liveItems } = useLiveMenuItems();
-
   const featured = useMemo(() => {
     const bySlug = FEATURED_ORDER.map((slug) => liveItems.find((i) => i.slug === slug)).filter(
       Boolean

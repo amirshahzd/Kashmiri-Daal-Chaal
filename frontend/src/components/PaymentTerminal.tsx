@@ -1,6 +1,5 @@
 'use client';
-
-import { useMemo, useState } from 'react';
+import React,{ useMemo, useState } from 'react';
 import { formatPKR } from '@/lib/data';
 import { Lock, CreditCard, CheckCircle2 } from 'lucide-react';
 
