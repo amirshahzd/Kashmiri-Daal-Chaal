@@ -1,9 +1,14 @@
-'use client';
+﻿'use client';
+import React, { useEffect, useState } from 'react';
+const ACTION_SELECTOR =
+  'a[href], button, [role="button"], input[type="submit"], input[type="button"]';
+type TooltipState = {
+  text: string;
+  left: number;
+  top: number;
+  placement: 'top' | 'bottom';
+};
 
-import { useEffect } from 'react';
-import { usePathname } from 'next/navigation';
-
-/** Short single-line action labels only (no descriptions). */
 function actionTipForButton(label: string): string {
   const t = label.replace(/\s+/g, ' ').trim();
   if (!t) return 'Action';
@@ -17,7 +22,7 @@ function actionTipForButton(label: string): string {
   if (/logout|sign out/i.test(t)) return 'Logout';
   if (/sign in|sign up/i.test(t)) return 'Sign in';
   if (/print/i.test(t)) return 'Print';
-  if (/^back$/i.test(t) || /^← back/i.test(t)) return 'Back';
+  if (/^back$/i.test(t) || /^\u2190 back/i.test(t)) return 'Back';
   if (/^home$/i.test(t)) return 'Home';
   if (/order now/i.test(t)) return 'Order';
   if (/view menu|full menu|open full/i.test(t)) return 'Menu';
@@ -33,7 +38,6 @@ function actionTipForButton(label: string): string {
   if (/go back/i.test(t)) return 'Back';
   if (/remove/i.test(t)) return 'Remove';
 
-  // Single short word / phrase — max ~3 words for auto tips
   const words = t.split(' ').filter(Boolean);
   if (words.length <= 3 && t.length <= 24) return t;
   return words.slice(0, 2).join(' ');
@@ -41,6 +45,7 @@ function actionTipForButton(label: string): string {
 
 function actionTipForLink(href: string, label: string): string {
   const t = label.replace(/\s+/g, ' ').trim();
+
   if (href.startsWith('mailto:')) return 'Email';
   if (href.startsWith('tel:')) return 'Call';
   if (href.startsWith('http') || href.startsWith('//')) return 'Open';
@@ -62,101 +67,142 @@ function actionTipForLink(href: string, label: string): string {
   return 'Open';
 }
 
-/**
- * Short single-line action tooltips on links and buttons.
- */
-export function NavTooltips() {
-  const pathname = usePathname();
+function inferTooltip(el: HTMLElement): string | null {
+  if (el.closest('[data-no-tooltip]')) return null;
 
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
+  // Explicit tooltips are handled by the existing CSS.
+  if (el.hasAttribute('data-tooltip')) return null;
 
-    function inferTooltip(el: Element): string | null {
-      if (!(el instanceof HTMLElement)) return null;
-      if (el.hasAttribute('data-no-tooltip')) return null;
-      if (el.closest('[data-no-tooltip]')) return null;
+  const aria = el.getAttribute('aria-label')?.trim();
 
-      // Explicit developer tip — use as-is (should already be short)
-      if (el.hasAttribute('data-tooltip') && el.getAttribute('data-tooltip-auto') !== '1') {
-        return null;
-      }
+  if (aria) {
+    if (/previous page|go back/i.test(aria)) return 'Back';
+    if (/home page|go to home/i.test(aria)) return 'Home';
+    if (/cart/i.test(aria)) return 'Cart';
 
-      const aria = el.getAttribute('aria-label')?.trim();
-      if (aria) {
-        // Reduce long aria labels to action verbs only
-        if (/previous page|go back/i.test(aria)) return 'Back';
-        if (/home page|go to home/i.test(aria)) return 'Home';
-        if (/cart/i.test(aria)) return 'Cart';
-        if (/dark mode|light mode/i.test(aria)) return aria.includes('light') ? 'Light mode' : 'Dark mode';
-        if (/open menu|close menu|navigation menu/i.test(aria)) {
-          return /close/i.test(aria) ? 'Close' : 'Menu';
-        }
-        if (aria.length <= 18) return aria;
-        return actionTipForButton(aria);
-      }
-
-      if (el instanceof HTMLAnchorElement) {
-        const href = el.getAttribute('href') || '';
-        const label = (el.textContent || '').replace(/\s+/g, ' ').trim();
-        return actionTipForLink(href, label);
-      }
-
-      if (
-        el instanceof HTMLButtonElement ||
-        el.getAttribute('role') === 'button' ||
-        (el instanceof HTMLInputElement &&
-          (el.type === 'submit' || el.type === 'button'))
-      ) {
-        const label =
-          el instanceof HTMLInputElement
-            ? (el.value || el.getAttribute('aria-label') || '').trim()
-            : (el.textContent || '').replace(/\s+/g, ' ').trim();
-        return actionTipForButton(label || 'Action');
-      }
-
-      return null;
+    if (/dark mode|light mode/i.test(aria)) {
+      return /light/i.test(aria) ? 'Light mode' : 'Dark mode';
     }
 
-    function applyTooltips() {
-      const nodes = document.querySelectorAll(
-        'a[href], button, [role="button"], input[type="submit"], input[type="button"]'
-      );
-      nodes.forEach((el) => {
-        if (!(el instanceof HTMLElement)) return;
-        if (el.hasAttribute('data-no-tooltip')) return;
-        if (el.dataset.tooltipLocked === '1') return;
+    if (/open menu|close menu|navigation menu/i.test(aria)) {
+      return /close/i.test(aria) ? 'Close' : 'Menu';
+    }
 
-        if (el.hasAttribute('data-tooltip') && el.getAttribute('data-tooltip-auto') !== '1') {
-          // Keep explicit short tip; enforce single-line via CSS
-          el.dataset.tooltipLocked = '1';
-          const tip = el.getAttribute('data-tooltip')?.trim();
-          if (tip) el.setAttribute('title', tip);
-          return;
-        }
+    if (aria.length <= 18) return aria;
+    return actionTipForButton(aria);
+  }
 
-        const tip = inferTooltip(el);
-        if (tip) {
-          el.setAttribute('data-tooltip', tip);
-          el.setAttribute('data-tooltip-auto', '1');
-          el.setAttribute('title', tip);
-        }
+  if (el instanceof HTMLAnchorElement) {
+    const href = el.getAttribute('href') || '';
+    const label = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    return actionTipForLink(href, label);
+  }
+
+  if (
+    el instanceof HTMLButtonElement ||
+    el.getAttribute('role') === 'button' ||
+    (el instanceof HTMLInputElement &&
+      (el.type === 'submit' || el.type === 'button'))
+  ) {
+    const label =
+      el instanceof HTMLInputElement
+        ? (el.value || '').trim()
+        : (el.textContent || '').replace(/\s+/g, ' ').trim();
+
+    return actionTipForButton(label || 'Action');
+  }
+
+  return null;
+}
+
+export function NavTooltips() {
+  const [tooltip, setTooltip] = useState<TooltipState | null>(null);
+
+  useEffect(() => {
+    function showTooltip(target: EventTarget | null) {
+      if (!(target instanceof Element)) return;
+
+      const control = target.closest(ACTION_SELECTOR);
+      if (!(control instanceof HTMLElement)) return;
+
+      const text = inferTooltip(control);
+      if (!text) {
+        setTooltip(null);
+        return;
+      }
+
+      const rect = control.getBoundingClientRect();
+      const placement = control.closest('header') ? 'bottom' : 'top';
+
+      setTooltip({
+        text,
+        left: Math.max(8, Math.min(rect.left + rect.width / 2, window.innerWidth - 8)),
+        top: placement === 'bottom' ? rect.bottom + 10 : rect.top - 10,
+        placement,
       });
     }
 
-    function schedule() {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(applyTooltips, 80);
+    function hideTooltip(event: Event) {
+      const relatedTarget = (event as PointerEvent | FocusEvent).relatedTarget;
+
+      if (relatedTarget instanceof Node) {
+        const nextControl =
+          relatedTarget instanceof Element
+            ? relatedTarget.closest(ACTION_SELECTOR)
+            : null;
+
+        const currentControl =
+          event.target instanceof Element
+            ? event.target.closest(ACTION_SELECTOR)
+            : null;
+
+        if (currentControl && currentControl === nextControl) return;
+      }
+
+      setTooltip(null);
     }
 
-    applyTooltips();
-    const mo = new MutationObserver(schedule);
-    mo.observe(document.body, { childList: true, subtree: true, characterData: true });
+    function handlePointerOver(event: PointerEvent) {
+      showTooltip(event.target);
+    }
+
+    function handlePointerOut(event: PointerEvent) {
+      hideTooltip(event);
+    }
+
+    function handleFocusIn(event: FocusEvent) {
+      showTooltip(event.target);
+    }
+
+    function handleFocusOut(event: FocusEvent) {
+      hideTooltip(event);
+    }
+
+    document.addEventListener('pointerover', handlePointerOver);
+    document.addEventListener('pointerout', handlePointerOut);
+    document.addEventListener('focusin', handleFocusIn);
+    document.addEventListener('focusout', handleFocusOut);
 
     return () => {
-      mo.disconnect();
-      if (timer) clearTimeout(timer);
+      document.removeEventListener('pointerover', handlePointerOver);
+      document.removeEventListener('pointerout', handlePointerOut);
+      document.removeEventListener('focusin', handleFocusIn);
+      document.removeEventListener('focusout', handleFocusOut);
     };
-  }, [pathname]);
+  }, []);
 
-  return null;
+  if (!tooltip) return null;
+
+  return (
+    <div
+      className={`nav-tooltip-overlay nav-tooltip-${tooltip.placement}`}
+      role="tooltip"
+      style={{
+        left: tooltip.left,
+        top: tooltip.top,
+      }}
+    >
+      {tooltip.text}
+    </div>
+  );
 }

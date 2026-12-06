@@ -18,7 +18,7 @@ async function main() {
   });
 
   // Ensure default admin exists for file-store mode
-  void import('./services/auth.service').then((m) => m.ensureDefaultStaffAccounts()).catch(() => undefined);
+  void import('./services/auth.service.js').then((m) => m.ensureDefaultStaffAccounts()).catch(() => undefined);
 }
 
 main().catch((err) => {

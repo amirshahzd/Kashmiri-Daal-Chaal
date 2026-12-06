@@ -17,11 +17,8 @@ test('REG-001: registration page displays all required fields', async ({ page })
   await expect(accountPage.emailInput).toBeVisible();
   await expect(accountPage.passwordInput).toBeVisible();
   await expect(accountPage.confirmPasswordInput).toBeVisible();
-
-  // Assert: Check the registration button
   await expect(accountPage.createAccountButton).toBeVisible();
 });
-
 test('REG-002: registration rejects passwords that do not match', async ({ page }) => {
   const accountPage = new AccountPage(page);
 
@@ -36,9 +33,9 @@ test('REG-002: registration rejects passwords that do not match', async ({ page 
 
   await accountPage.createAccountButton.click();
 
+  await expect(accountPage.heading).toBeVisible();
   await expect(accountPage.errorMessage).toHaveText('Passwords do not match.');
 });
-
 test('REG-003: registration rejects an empty first name', async ({ page }) => {
   const accountPage = new AccountPage(page);
 
@@ -58,7 +55,6 @@ test('REG-003: registration rejects an empty first name', async ({ page }) => {
 
   expect(isValid).toBe(false);
 });
-
 test('REG-004: registration rejects an empty last name', async ({ page }) => {
   const accountPage = new AccountPage(page);
 
@@ -78,7 +74,6 @@ test('REG-004: registration rejects an empty last name', async ({ page }) => {
 
   expect(isValid).toBe(false);
 });
-
 test('REG-005: registration rejects an empty phone number', async ({ page }) => {
   const accountPage = new AccountPage(page);
 
@@ -99,7 +94,6 @@ test('REG-005: registration rejects an empty phone number', async ({ page }) => 
 
   expect(isValid).toBe(false);
 });
-
 test('REG-006: registration rejects a phone number shorter than 7 characters', async ({ page }) => {
   const accountPage = new AccountPage(page);
 
@@ -120,19 +114,16 @@ test('REG-006: registration rejects a phone number shorter than 7 characters', a
 
   expect(isTooShort).toBe(true);
 });
-
 test('REG-007: registration rejects an empty email address', async ({ page }) => {
   const accountPage = new AccountPage(page);
-
   await accountPage.openRegistration();
 
   await accountPage.firstNameInput.fill('Test');
   await accountPage.lastNameInput.fill('Customer');
   await accountPage.phoneInput.fill('07123456789');
-  // Deliberately leave the email field empty.
   await accountPage.passwordInput.fill('Password123');
-  await accountPage.confirmPasswordInput.fill('Password123');
-
+  await accountPage.confirmPasswordInput.fill('Different123');
+  await expect(accountPage.heading).toBeVisible();
   await accountPage.createAccountButton.click();
 
   const isMissing = await accountPage.emailInput.evaluate(
@@ -141,7 +132,6 @@ test('REG-007: registration rejects an empty email address', async ({ page }) =>
 
   expect(isMissing).toBe(true);
 });
-
 test('REG-008: registration rejects an invalid email format', async ({ page }) => {
   const accountPage = new AccountPage(page);
 

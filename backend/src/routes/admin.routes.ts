@@ -7,7 +7,7 @@ import * as dashboardService from '../services/dashboard.service';
 import * as hrService from '../services/hr.service';
 import { ok, created, AppError } from '../utils/errors';
 import { AuthedRequest } from '../types';
-import { query } from '../config/db';
+import { query } from '../config/db.js';
 import { env } from '../config/env';
 import { param } from '../utils/params';
 
@@ -438,7 +438,7 @@ hr.post(
 customers.get(
   '/',
   asyncHandler(async (_req, res) => {
-    const customerService = await import('../services/customer.service');
+    const customerService = await import('../services/customer.service.js');
     return ok(res, await customerService.listCustomersForAdmin());
   })
 );
@@ -447,7 +447,7 @@ customers.get(
   '/me',
   authenticate,
   asyncHandler(async (req: AuthedRequest, res) => {
-    const customerService = await import('../services/customer.service');
+    const customerService = await import('../services/customer.service.js');
     return ok(res, await customerService.getMyProfile(req.user!.id, req.user!.email));
   })
 );
@@ -468,7 +468,7 @@ customers.patch(
     })
   ),
   asyncHandler(async (req: AuthedRequest, res) => {
-    const customerService = await import('../services/customer.service');
+    const customerService = await import('../services/customer.service.js');
     return ok(res, await customerService.updateMyProfile(req.user!.id, req.body));
   })
 );
@@ -477,7 +477,7 @@ customers.get(
   '/me/orders',
   authenticate,
   asyncHandler(async (req: AuthedRequest, res) => {
-    const customerService = await import('../services/customer.service');
+    const customerService = await import('../services/customer.service.js');
     return ok(res, await customerService.getMyOrders(req.user!.id));
   })
 );
@@ -486,7 +486,7 @@ customers.post(
   '/me/orders',
   authenticate,
   asyncHandler(async (req: AuthedRequest, res) => {
-    const customerService = await import('../services/customer.service');
+    const customerService = await import('../services/customer.service.js');
     return created(
       res,
       await customerService.placeStorefrontOrder({
@@ -512,7 +512,7 @@ customers.post(
     })
   ),
   asyncHandler(async (req, res) => {
-    const customerService = await import('../services/customer.service');
+    const customerService = await import('../services/customer.service.js');
     return created(
       res,
       await customerService.upsertCustomerFromOnlineOrder({
@@ -540,7 +540,7 @@ customers.post(
     })
   ),
   asyncHandler(async (req: AuthedRequest, res) => {
-    const customerService = await import('../services/customer.service');
+    const customerService = await import('../services/customer.service.js');
     const profile = await customerService.updateMyProfile(req.user!.id, {
       addressLine1: req.body.addressLine1,
       addressLine2: req.body.addressLine2,
@@ -576,7 +576,7 @@ suppliers.get(
   '/',
   asyncHandler(async (_req, res) => {
     try {
-      if (await (await import('../config/db')).pool.query('SELECT 1').then(() => true).catch(() => false)) {
+      if (await (await import('../config/db.js')).pool.query('SELECT 1').then(() => true).catch(() => false)) {
         try {
           const rows = await query(`SELECT * FROM suppliers WHERE is_active = TRUE ORDER BY name`);
           if (rows.rowCount) return ok(res, { suppliers: rows.rows, storage: 'postgres' });
@@ -587,7 +587,7 @@ suppliers.get(
     } catch {
       /* file */
     }
-    const { supplierFileStore } = await import('../services/supplier-file.store');
+    const { supplierFileStore } = await import('../services/supplier-file.store.js');
     return ok(res, { suppliers: supplierFileStore.list(), storage: 'file' });
   })
 );
@@ -616,7 +616,7 @@ suppliers.post(
       notes: req.body.notes || undefined,
     };
     try {
-      if (await (await import('../config/db')).pool.query('SELECT 1').then(() => true).catch(() => false)) {
+      if (await (await import('../config/db.js')).pool.query('SELECT 1').then(() => true).catch(() => false)) {
         try {
           const row = await query(
             `INSERT INTO suppliers (name, contact_name, email, phone, city, postcode)
@@ -638,7 +638,7 @@ suppliers.post(
     } catch {
       /* file */
     }
-    const { supplierFileStore } = await import('../services/supplier-file.store');
+    const { supplierFileStore } = await import('../services/supplier-file.store.js');
     const supplier = supplierFileStore.create(body);
     return created(res, { supplier, storage: 'file' });
   })
@@ -661,7 +661,7 @@ suppliers.delete(
       /* file fallback */
     }
     try {
-      const { supplierFileStore } = await import('../services/supplier-file.store');
+      const { supplierFileStore } = await import('../services/supplier-file.store.js');
       return ok(res, { deleted: true, ...supplierFileStore.delete(id), storage: 'file' });
     } catch {
       throw new AppError(404, 'SUPPLIER_NOT_FOUND', 'Supplier not found');

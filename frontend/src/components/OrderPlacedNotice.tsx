@@ -1,6 +1,5 @@
 'use client';
-
-import { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 
 function NoticeInner() {

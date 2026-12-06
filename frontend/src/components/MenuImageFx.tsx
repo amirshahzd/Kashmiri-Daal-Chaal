@@ -1,6 +1,5 @@
 'use client';
-
-import type { ReactNode } from 'react';
+import React, {type ReactNode } from 'react';
 import { Image3D, type Image3DVariant } from '@/components/Image3D';
 
 /** Continuous 3D image frame + effects: smoke from food, condensation drips from drink. */

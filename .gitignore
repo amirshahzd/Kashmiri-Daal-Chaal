@@ -11,3 +11,8 @@ coverage
 /test-results/
 /playwright-report/
 /playwright/.cache/
+# Generated Playwright BDD files
+/.features-gen/
+
+# Local editor settings
+/.vscode/

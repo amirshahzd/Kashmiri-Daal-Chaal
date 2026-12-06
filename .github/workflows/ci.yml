@@ -1,4 +1,4 @@
-﻿name: CI
+name: CI
 
 on:
   push:
@@ -46,22 +46,54 @@ jobs:
         env:
           NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
 
+
   playwright:
     runs-on: ubuntu-24.04
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
       options: --ipc=host
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: kdc
+          POSTGRES_PASSWORD: kdc_secret
+          POSTGRES_DB: kashmiri_daal_chawal
+        options: >-
+          --health-cmd "pg_isready -U kdc -d kashmiri_daal_chawal"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql://kdc:kdc_secret@postgres:5432/kashmiri_daal_chawal
+      API_PORT: 4001
+      APP_URL: http://127.0.0.1:3000
+      API_URL: http://127.0.0.1:4001
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:4001/api/v1
+
     steps:
       - uses: actions/checkout@v7
+
       - uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: npm
           cache-dependency-path: package-lock.json
+
       - name: Install project dependencies
         run: npm ci
+
       - name: Install Linux native packages
         working-directory: frontend
         run: npm install --no-save --include=optional lightningcss-linux-x64-gnu@1.32.0 @tailwindcss/oxide-linux-x64-gnu@4.3.2
+
+      - name: Run database migrations
+        run: npm run db:migrate
+
+      - name: Seed test database
+        run: npm run db:seed
+
       - name: Run Playwright end-to-end tests
         run: npx playwright test
