@@ -262,37 +262,213 @@ function patchOrderInStore(id: string, updater: (o: OpsOrder) => OpsOrder): OpsO
   return next;
 }
 
+
+const NOTIFICATION_ROLES = new Set([
+  'admin',
+  'manager',
+  'kitchen',
+  'cashier',
+  'delivery',
+  'employee',
+]);
+
+function normalizeNotificationRole(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+
+  const role = value.trim().toLowerCase();
+  if (!role) return null;
+
+  const normalized = role === 'owner' ? 'admin' : role;
+  return NOTIFICATION_ROLES.has(normalized) ? normalized : null;
+}
+
+function normalizeNotificationText(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+
+  const cleaned = value.trim();
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+function normalizeNotificationRoles(
+  value: unknown,
+  allowedRoles?: Set<string>,
+): string[] | null {
+  if (!Array.isArray(value)) return null;
+
+  const result: string[] = [];
+
+  for (const item of value) {
+    const role = normalizeNotificationRole(item);
+
+    if (!role || (allowedRoles && !allowedRoles.has(role))) {
+      return null;
+    }
+
+    if (!result.includes(role)) result.push(role);
+  }
+
+  return result;
+}
+
+function parseNotificationDate(value: unknown): number | null {
+  if (typeof value !== 'string') return null;
+
+  const match = value.match(
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-]\d{2}:\d{2})$/,
+  );
+
+  if (!match) return null;
+
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText, , zone] = match;
+
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  const second = Number(secondText);
+
+  if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59) {
+    return null;
+  }
+
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (day < 1 || day > daysInMonth) return null;
+
+  if (zone !== 'Z') {
+    const offsetHours = Number(zone.slice(1, 3));
+    const offsetMinutes = Number(zone.slice(4, 6));
+
+    if (
+      offsetHours > 14 ||
+      offsetMinutes > 59 ||
+      (offsetHours === 14 && offsetMinutes !== 0)
+    ) {
+      return null;
+    }
+  }
+
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+function isValidNotificationId(value: string): boolean {
+const match = value.match(/^n-(\d{13})-([0-9a-z]+)$/);
+  if (!match) return false;
+  const timestamp = Number(match[1]);
+  return Number.isFinite(timestamp) && Number.isFinite(new Date(timestamp).getTime());
+}
+function cleanNotification(value: unknown): OrderNotification | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return null;
+  }
+
+  const record = value as Record<string, unknown>;
+
+  const id = normalizeNotificationText(record.id);
+  const orderId = normalizeNotificationText(record.orderId);
+  const title = normalizeNotificationText(record.title);
+  const body = normalizeNotificationText(record.body);
+  const createdAt = record.createdAt;
+
+  if (
+    !id ||
+    !isValidNotificationId(id) ||
+    !orderId ||
+    !title ||
+    !body ||
+    typeof createdAt !== 'string'
+  ) {
+    return null;
+  }
+
+  const createdAtTimestamp = parseNotificationDate(createdAt);
+  if (createdAtTimestamp === null) return null;
+
+  const roles = normalizeNotificationRoles(record.roles);
+  if (!roles || roles.length === 0) return null;
+
+  const readBy = normalizeNotificationRoles(record.readBy, new Set(roles));
+  if (!readBy) return null;
+
+  return {
+    ...record,
+    id,
+    orderId,
+    title,
+    body,
+    roles,
+    createdAt,
+    readBy,
+  } as OrderNotification;
+}
+
 export function readNotifications(): OrderNotification[] {
   if (typeof window === 'undefined') return [];
+
+  const stored = localStorage.getItem(NOTIFY_KEY);
+  if (stored === null) return [];
+
+  let parsed: unknown;
+
   try {
-    const list = JSON.parse(localStorage.getItem(NOTIFY_KEY) || '[]') as OrderNotification[];
-    return Array.isArray(list) ? list : [];
+    parsed = JSON.parse(stored);
   } catch {
     return [];
   }
-}
 
+  if (!Array.isArray(parsed)) return [];
+
+  const seenIds = new Set<string>();
+  const cleaned: Array<{ note: OrderNotification; timestamp: number; index: number }> = [];
+
+  parsed.forEach((item, index) => {
+    const note = cleanNotification(item);
+    if (!note || seenIds.has(note.id)) return;
+
+    seenIds.add(note.id);
+
+    const timestamp = parseNotificationDate(note.createdAt);
+    if (timestamp !== null) {
+      cleaned.push({ note, timestamp, index });
+    }
+  });
+
+  cleaned.sort(
+    (a, b) => b.timestamp - a.timestamp || a.index - b.index,
+  );
+
+  return cleaned.map(({ note }) => note);
+}
 export function pushOrderNotification(input: {
   orderId: string;
   title: string;
   body: string;
   roles: string[];
 }) {
+  const orderId = normalizeNotificationText(input?.orderId);
+  const title = normalizeNotificationText(input?.title);
+  const body = normalizeNotificationText(input?.body);
+  const roles = normalizeNotificationRoles(input?.roles);
+
+  if (!orderId || !title || !body || !roles || roles.length === 0) {
+    throw new Error('Invalid order notification input');
+  }
+
   const note: OrderNotification = {
     id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    orderId: input.orderId,
-    title: input.title,
-    body: input.body,
-    roles: input.roles.map(normalizeStaffRole),
+    orderId,
+    title,
+    body,
+    roles,
     createdAt: new Date().toISOString(),
     readBy: [],
   };
+
   const list = [note, ...readNotifications()].slice(0, 80);
   localStorage.setItem(NOTIFY_KEY, JSON.stringify(list));
   emitNotify();
   return note;
 }
-
 export function notificationsForRole(role: string): OrderNotification[] {
   const r = normalizeStaffRole(role);
   return readNotifications().filter((n) => n.roles.includes(r));
