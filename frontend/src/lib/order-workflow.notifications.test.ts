@@ -1,10 +1,14 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import {
   NOTIFY_KEY,
+  notificationsForRole,
+  unreadNotificationsForRole,
   pushOrderNotification,
   readNotifications,
 } from './order-workflow';
+
 const validNote = {
   id: 'n-1734000000000-abc12',
   orderId: 'ORD-1001',
@@ -17,6 +21,9 @@ const validNote = {
 
 function makeNote(overrides: Record<string, unknown> = {}) {
   return { ...validNote, ...overrides };
+}
+function storeNotifications(notes: unknown[]) {
+  store(notes);
 }
 
 function store(value: unknown) {
@@ -588,5 +595,814 @@ describe('pushOrderNotification - Notification Creation: Recipient Role Validati
       ...validPushInput,
       roles: [123],
     });
+  });
+});
+describe('notificationsForRole - C1: Basic Role Visibility', () => {
+  it.each([
+    ['NOT-UT-142', 'admin'],
+    ['NOT-UT-143', 'manager'],
+    ['NOT-UT-144', 'kitchen'],
+    ['NOT-UT-145', 'cashier'],
+    ['NOT-UT-146', 'delivery'],
+    ['NOT-UT-147', 'employee'],
+  ])('%s: retrieves notifications addressed to %s', (testId, role) => {
+    storeNotifications([makeNote({ roles: [role] })]);
+
+    expect(notificationsForRole(role)).toHaveLength(1);
+    expect(notificationsForRole(role)[0].roles).toContain(role);
+  });
+
+  it('NOT-UT-148: excludes notifications addressed to another role', () => {
+    storeNotifications([makeNote({ roles: ['kitchen'] })]);
+
+    expect(notificationsForRole('manager')).toEqual([]);
+  });
+
+  it('NOT-UT-149: returns all notifications matching the requested role', () => {
+    storeNotifications([
+      makeNote({ id: 'n-1734000000001-abc12' }),
+      makeNote({ id: 'n-1734000000002-def34' }),
+      makeNote({ id: 'n-1734000000003-ghi56' }),
+    ]);
+
+    expect(notificationsForRole('manager')).toHaveLength(3);
+  });
+
+  it('NOT-UT-150: returns only matching notifications from mixed recipients', () => {
+    storeNotifications([
+      makeNote({ id: 'n-1734000000001-abc12', roles: ['manager'] }),
+      makeNote({ id: 'n-1734000000002-def34', roles: ['kitchen'] }),
+      makeNote({ id: 'n-1734000000003-ghi56', roles: ['manager', 'cashier'] }),
+    ]);
+
+    const result = notificationsForRole('manager');
+
+    expect(result).toHaveLength(2);
+    expect(result.every((note) => note.roles.includes('manager'))).toBe(true);
+  });
+
+  it('NOT-UT-151: returns an empty array when no notifications match', () => {
+    storeNotifications([makeNote({ roles: ['kitchen'] })]);
+
+    expect(notificationsForRole('manager')).toEqual([]);
+  });
+});
+describe('notificationsForRole - C2: Role Normalisation', () => {
+  it('NOT-UT-152: maps owner to admin', () => {
+    storeNotifications([makeNote({ roles: ['admin'] })]);
+
+    expect(notificationsForRole('owner')).toHaveLength(1);
+  });
+
+  it('NOT-UT-153: retrieves notifications for admin', () => {
+    storeNotifications([makeNote({ roles: ['admin'] })]);
+
+    expect(notificationsForRole('admin')).toHaveLength(1);
+  });
+
+  it('NOT-UT-154: does not match uppercase roles', () => {
+    storeNotifications([makeNote({ roles: ['manager'] })]);
+
+    expect(notificationsForRole('MANAGER')).toEqual([]);
+  });
+
+  it('NOT-UT-155: does not match mixed-case roles', () => {
+    storeNotifications([makeNote({ roles: ['manager'] })]);
+
+    expect(notificationsForRole('Manager')).toEqual([]);
+  });
+
+  it('NOT-UT-156: does not match roles with leading whitespace', () => {
+    storeNotifications([makeNote({ roles: ['manager'] })]);
+
+    expect(notificationsForRole(' manager')).toEqual([]);
+  });
+
+  it('NOT-UT-157: does not match roles with trailing whitespace', () => {
+    storeNotifications([makeNote({ roles: ['manager'] })]);
+
+    expect(notificationsForRole('manager ')).toEqual([]);
+  });
+
+  it('NOT-UT-158: does not match roles with surrounding whitespace', () => {
+    storeNotifications([makeNote({ roles: ['manager'] })]);
+
+    expect(notificationsForRole(' manager ')).toEqual([]);
+  });
+
+  it('NOT-UT-159: returns an empty array when no notification matches', () => {
+    storeNotifications([makeNote({ roles: ['cashier'] })]);
+
+    expect(notificationsForRole('kitchen')).toEqual([]);
+  });
+
+  it('NOT-UT-160: retrieves notifications for a lowercase role', () => {
+    storeNotifications([makeNote({ roles: ['manager'] })]);
+
+    expect(notificationsForRole('manager')).toHaveLength(1);
+  });
+
+  it('NOT-UT-161: retrieves admin and owner notifications as admin', () => {
+    storeNotifications([
+      makeNote({ id: 'n-1734000000001-abc12', roles: ['admin'] }),
+      makeNote({ id: 'n-1734000000002-def34', roles: ['owner'] }),
+    ]);
+
+    expect(notificationsForRole('admin')).toHaveLength(2);
+  });
+});
+describe('notificationsForRole - C3: Invalid Role Arguments', () => {
+  it.each([
+    ['NOT-UT-162', 'undefined', undefined],
+    ['NOT-UT-163', 'null', null],
+    ['NOT-UT-164', 'number', 123],
+    ['NOT-UT-165', 'object', {}],
+  ])('%s: returns an empty array for a %s role argument', (testId, _type, role) => {
+    storeNotifications([makeNote({ roles: ['manager'] })]);
+    const originalStorage = readStoredRaw();
+
+    const eventListener = vi.fn();
+    window.addEventListener('kdc-order-notifications-change', eventListener);
+
+    try {
+      let result: ReturnType<typeof notificationsForRole> | undefined;
+
+      expect(() => {
+        result = notificationsForRole(role as string);
+      }).not.toThrow();
+
+      expect(result).toEqual([]);
+      expect(readStoredRaw()).toBe(originalStorage);
+      expect(eventListener).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('kdc-order-notifications-change', eventListener);
+    }
+  });
+});
+describe('notificationsForRole - C4: Stored Notification Filtering and Read Status', () => {
+  it('NOT-UT-166: includes notifications addressed to the requested role', () => {
+    storeNotifications([makeNote({ roles: ['manager'] })]);
+
+    expect(notificationsForRole('manager')).toHaveLength(1);
+  });
+
+  it('NOT-UT-167: excludes notifications addressed to a different role', () => {
+    storeNotifications([makeNote({ roles: ['cashier'] })]);
+
+    expect(notificationsForRole('manager')).toEqual([]);
+  });
+
+  it('NOT-UT-168: includes notifications addressed to multiple roles including the requested role', () => {
+    storeNotifications([makeNote({ roles: ['manager', 'admin'] })]);
+
+    expect(notificationsForRole('manager')).toHaveLength(1);
+  });
+
+  it('NOT-UT-169: excludes notifications addressed to multiple roles without the requested role', () => {
+    storeNotifications([makeNote({ roles: ['cashier', 'admin'] })]);
+
+    expect(notificationsForRole('manager')).toEqual([]);
+  });
+
+  it('NOT-UT-170: includes matching notifications read by another role', () => {
+    storeNotifications([
+      makeNote({ roles: ['manager', 'admin'], readBy: ['admin'] }),
+    ]);
+
+    expect(notificationsForRole('manager')).toHaveLength(1);
+  });
+
+  it('NOT-UT-171: includes matching notifications already read by the requested role', () => {
+    storeNotifications([
+      makeNote({ roles: ['manager'], readBy: ['manager'] }),
+    ]);
+
+    expect(notificationsForRole('manager')).toHaveLength(1);
+  });
+
+  it('NOT-UT-172: returns only matching notifications from mixed stored records', () => {
+    storeNotifications([
+      makeNote({ id: 'n-1734000000001-abc12', roles: ['manager'] }),
+      makeNote({ id: 'n-1734000000002-def34', roles: ['cashier'] }),
+      makeNote({ id: 'n-1734000000003-ghi56', roles: ['manager', 'admin'] }),
+    ]);
+
+    expect(notificationsForRole('manager')).toHaveLength(2);
+    expect(notificationsForRole('manager').every((note) =>
+      note.roles.includes('manager'),
+    )).toBe(true);
+  });
+
+  it('NOT-UT-173: excludes invalid stored records while retaining valid matching notifications', () => {
+    storeNotifications([
+      makeNote({ id: 'n-1734000000001-abc12', roles: ['manager'] }),
+      makeNote({
+        id: 'n-1734000000002-def34',
+        roles: ['manager'],
+        title: '   ',
+      }),
+    ]);
+
+    const result = notificationsForRole('manager');
+
+    expect(result).toHaveLength(1);
+    expect(result[0].title).toBe('Order ready');
+  });
+});
+describe('notificationsForRole - C5: Ordering and Read-only Behaviour', () => {
+  it('NOT-UT-174: returns matching notifications newest first', () => {
+    storeNotifications([
+      makeNote({ id: 'n-1734000000001-abc12', createdAt: '2026-12-07T09:00:00.000Z' }),
+      makeNote({ id: 'n-1734000000002-def34', createdAt: '2026-12-07T11:00:00.000Z' }),
+      makeNote({ id: 'n-1734000000003-ghi56', createdAt: '2026-12-07T10:00:00.000Z' }),
+    ]);
+
+    const result = notificationsForRole('manager');
+
+    expect(result.map((note) => note.createdAt)).toEqual([
+      '2026-12-07T11:00:00.000Z',
+      '2026-12-07T10:00:00.000Z',
+      '2026-12-07T09:00:00.000Z',
+    ]);
+  });
+
+  it('NOT-UT-175: preserves original order for equal timestamps', () => {
+    storeNotifications([
+      makeNote({ id: 'n-1734000000001-abc12', title: 'First' }),
+      makeNote({ id: 'n-1734000000002-def34', title: 'Second' }),
+    ]);
+
+    const result = notificationsForRole('manager');
+
+    expect(result.map((note) => note.title)).toEqual(['First', 'Second']);
+  });
+
+  it('NOT-UT-176: sorts matching notifications by their actual instant across timezone offsets', () => {
+    storeNotifications([
+      makeNote({ id: 'n-1734000000001-abc12', createdAt: '2026-12-07T11:00:00+02:00' }),
+      makeNote({ id: 'n-1734000000002-def34', createdAt: '2026-12-07T09:30:00Z' }),
+      makeNote({ id: 'n-1734000000003-ghi56', createdAt: '2026-12-07T10:00:00+02:00' }),
+    ]);
+
+    const result = notificationsForRole('manager');
+
+    expect(result.map((note) => note.createdAt)).toEqual([
+     '2026-12-07T09:30:00Z',
+     '2026-12-07T11:00:00+02:00',
+     '2026-12-07T10:00:00+02:00',
+  ]);
+  });
+
+  it('NOT-UT-177: retains the first stored occurrence of duplicate IDs', () => {
+    storeNotifications([
+      makeNote({ id: 'n-1734000000001-abc12', title: 'First stored' }),
+      makeNote({ id: 'n-1734000000001-abc12', title: 'Duplicate stored later' }),
+    ]);
+
+    const result = notificationsForRole('manager');
+
+    expect(result).toHaveLength(1);
+    expect(result[0].title).toBe('First stored');
+  });
+
+  it('NOT-UT-178: filters by role and returns matching notifications chronologically', () => {
+    storeNotifications([
+      makeNote({ id: 'n-1734000000001-abc12', roles: ['manager'], createdAt: '2026-12-07T09:00:00.000Z' }),
+      makeNote({ id: 'n-1734000000002-def34', roles: ['cashier'], createdAt: '2026-12-07T12:00:00.000Z' }),
+      makeNote({ id: 'n-1734000000003-ghi56', roles: ['manager'], createdAt: '2026-12-07T11:00:00.000Z' }),
+    ]);
+
+    const result = notificationsForRole('manager');
+
+    expect(result.map((note) => note.createdAt)).toEqual([
+      '2026-12-07T11:00:00.000Z',
+      '2026-12-07T09:00:00.000Z',
+    ]);
+  });
+
+  it('NOT-UT-179: does not modify stored JSON when retrieving notifications', () => {
+    storeNotifications([makeNote()]);
+    const originalStorage = readStoredRaw();
+
+    notificationsForRole('manager');
+
+    expect(readStoredRaw()).toBe(originalStorage);
+  });
+
+  it('NOT-UT-180: does not modify stored role values during retrieval', () => {
+    storeNotifications([makeNote({ roles: ['owner'], readBy: ['owner'] })]);
+    const originalStorage = readStoredRaw();
+
+    notificationsForRole('admin');
+
+    expect(readStoredRaw()).toBe(originalStorage);
+  });
+
+  it('NOT-UT-181: does not remove duplicate records from stored JSON during retrieval', () => {
+    const duplicate = makeNote({ id: 'n-1734000000001-abc12' });
+    storeNotifications([duplicate, { ...duplicate, title: 'Duplicate' }]);
+    const originalStorage = readStoredRaw();
+
+    notificationsForRole('manager');
+
+    expect(readStoredRaw()).toBe(originalStorage);
+  });
+
+  it('NOT-UT-182: repeated retrievals return consistent results without modifying storage', () => {
+    storeNotifications([makeNote()]);
+    const originalStorage = readStoredRaw();
+
+    const firstResult = notificationsForRole('manager');
+    const secondResult = notificationsForRole('manager');
+
+    expect(secondResult).toEqual(firstResult);
+    expect(readStoredRaw()).toBe(originalStorage);
+  });
+});
+
+describe('unreadNotificationsForRole - D1: Basic Unread Filtering', () => {
+  it('NOT-UT-183: returns a notification not yet read by the requested role', () => {
+    storeNotifications([makeNote({ roles: ['manager'], readBy: [] })]);
+
+    expect(unreadNotificationsForRole('manager')).toHaveLength(1);
+  });
+
+  it('NOT-UT-184: excludes a notification already read by the requested role', () => {
+    storeNotifications([makeNote({ roles: ['manager'], readBy: ['manager'] })]);
+
+    expect(unreadNotificationsForRole('manager')).toEqual([]);
+  });
+
+  it('NOT-UT-185: returns only unread notifications from mixed records', () => {
+    storeNotifications([
+      makeNote({ id: 'n-1734000000001-abc12', readBy: [] }),
+      makeNote({ id: 'n-1734000000002-def34', readBy: ['manager'] }),
+    ]);
+
+    expect(unreadNotificationsForRole('manager')).toHaveLength(1);
+    expect(unreadNotificationsForRole('manager')[0].id).toBe('n-1734000000001-abc12');
+  });
+
+  it('NOT-UT-186: returns all matching notifications when none have been read', () => {
+    storeNotifications([
+      makeNote({ id: 'n-1734000000001-abc12', readBy: [] }),
+      makeNote({ id: 'n-1734000000002-def34', readBy: [] }),
+    ]);
+
+    expect(unreadNotificationsForRole('manager')).toHaveLength(2);
+  });
+
+  it('NOT-UT-187: returns an empty array when all matching notifications have been read', () => {
+    storeNotifications([
+      makeNote({ id: 'n-1734000000001-abc12', readBy: ['manager'] }),
+      makeNote({ id: 'n-1734000000002-def34', readBy: ['manager'] }),
+    ]);
+
+    expect(unreadNotificationsForRole('manager')).toEqual([]);
+  });
+
+  it('NOT-UT-188: returns an empty array when no notifications exist', () => {
+    storeNotifications([]);
+
+    expect(unreadNotificationsForRole('manager')).toEqual([]);
+  });
+
+  it('NOT-UT-189: excludes unread notifications addressed to a different role', () => {
+    storeNotifications([makeNote({ roles: ['kitchen'], readBy: [] })]);
+
+    expect(unreadNotificationsForRole('manager')).toEqual([]);
+  });
+
+  it('NOT-UT-190: determines unread status independently for each recipient role', () => {
+    storeNotifications([
+      makeNote({ roles: ['manager', 'cashier'], readBy: ['manager'] }),
+    ]);
+
+    expect(unreadNotificationsForRole('manager')).toEqual([]);
+    expect(unreadNotificationsForRole('cashier')).toHaveLength(1);
+  });
+});
+describe('unreadNotificationsForRole - D2: Read-status Behaviour', () => {
+  it('NOT-UT-191: keeps a notification unread when another role has read it', () => {
+    storeNotifications([
+      makeNote({ roles: ['manager', 'cashier'], readBy: ['cashier'] }),
+    ]);
+
+    expect(unreadNotificationsForRole('manager')).toHaveLength(1);
+  });
+
+  it('NOT-UT-192: excludes a notification read by the requested role', () => {
+    storeNotifications([
+      makeNote({ roles: ['manager', 'cashier'], readBy: ['manager'] }),
+    ]);
+
+    expect(unreadNotificationsForRole('manager')).toEqual([]);
+  });
+
+  it('NOT-UT-193: keeps a notification unread when multiple other roles have read it', () => {
+    storeNotifications([
+      makeNote({
+        roles: ['manager', 'cashier', 'admin'],
+        readBy: ['cashier', 'admin'],
+      }),
+    ]);
+
+    expect(unreadNotificationsForRole('manager')).toHaveLength(1);
+  });
+
+  it('NOT-UT-194: excludes a notification read by all recipient roles', () => {
+    storeNotifications([
+      makeNote({
+        roles: ['manager', 'cashier'],
+        readBy: ['manager', 'cashier'],
+      }),
+    ]);
+
+    expect(unreadNotificationsForRole('manager')).toEqual([]);
+  });
+
+  it('NOT-UT-195: treats an empty readBy array as unread', () => {
+    storeNotifications([
+      makeNote({ roles: ['manager'], readBy: [] }),
+    ]);
+
+    expect(unreadNotificationsForRole('manager')).toHaveLength(1);
+  });
+
+  it('NOT-UT-196: keeps unread status independent for multiple recipients', () => {
+    storeNotifications([
+      makeNote({
+        roles: ['manager', 'cashier', 'delivery'],
+        readBy: ['manager'],
+      }),
+    ]);
+
+    expect(unreadNotificationsForRole('manager')).toEqual([]);
+    expect(unreadNotificationsForRole('cashier')).toHaveLength(1);
+    expect(unreadNotificationsForRole('delivery')).toHaveLength(1);
+  });
+
+ it('NOT-UT-197: returns only records unread by the requested role', () => {
+  storeNotifications([
+    makeNote({ id: 'n-1734000000001-abc12', readBy: ['admin'] }),
+    makeNote({ id: 'n-1734000000002-def34', readBy: ['manager'] }),
+    makeNote({ id: 'n-1734000000003-ghi56', readBy: ['admin'] }),
+  ]);
+
+  const result = unreadNotificationsForRole('manager');
+
+  expect(result).toHaveLength(2);
+  expect(result.map((note) => note.id)).toEqual([
+    'n-1734000000001-abc12',
+    'n-1734000000003-ghi56',
+  ]);
+});
+
+  it('NOT-UT-198: changing one role read status does not affect another role result', () => {
+    storeNotifications([
+      makeNote({
+        roles: ['manager', 'cashier'],
+        readBy: ['manager'],
+      }),
+    ]);
+
+    expect(unreadNotificationsForRole('manager')).toEqual([]);
+    expect(unreadNotificationsForRole('cashier')).toHaveLength(1);
+  });
+});
+describe('unreadNotificationsForRole - D3: Role Normalisation and Invalid Arguments', () => {
+  it('NOT-UT-199: maps owner to admin when retrieving unread notifications', () => {
+    storeNotifications([
+      makeNote({ roles: ['admin'], readBy: [] }),
+    ]);
+
+    expect(unreadNotificationsForRole('owner')).toHaveLength(1);
+  });
+
+  it('NOT-UT-200: retrieves owner notifications when the requested role is admin', () => {
+    storeNotifications([
+      makeNote({ roles: ['owner'], readBy: [] }),
+    ]);
+
+    expect(unreadNotificationsForRole('admin')).toHaveLength(1);
+  });
+
+  it('NOT-UT-201: does not match uppercase role names', () => {
+    storeNotifications([
+      makeNote({ roles: ['manager'], readBy: [] }),
+    ]);
+
+    expect(unreadNotificationsForRole('MANAGER')).toEqual([]);
+  });
+
+  it('NOT-UT-202: does not match mixed-case role names', () => {
+    storeNotifications([
+      makeNote({ roles: ['manager'], readBy: [] }),
+    ]);
+
+    expect(unreadNotificationsForRole('Manager')).toEqual([]);
+  });
+
+  it('NOT-UT-203: does not match roles with leading whitespace', () => {
+    storeNotifications([
+      makeNote({ roles: ['manager'], readBy: [] }),
+    ]);
+
+    expect(unreadNotificationsForRole(' manager')).toEqual([]);
+  });
+
+  it('NOT-UT-204: does not match roles with trailing whitespace', () => {
+    storeNotifications([
+      makeNote({ roles: ['manager'], readBy: [] }),
+    ]);
+
+    expect(unreadNotificationsForRole('manager ')).toEqual([]);
+  });
+    it('NOT-UT-205A: returns an empty array for a null role argument', () => {
+    storeNotifications([makeNote({ roles: ['manager'], readBy: [] })]);
+
+    const originalStorage = readStoredRaw();
+
+    expect(() =>
+      unreadNotificationsForRole(null as unknown as string),
+    ).not.toThrow();
+
+    expect(unreadNotificationsForRole(null as unknown as string)).toEqual([]);
+    expect(readStoredRaw()).toBe(originalStorage);
+  });
+
+  it('NOT-UT-205B: returns an empty array for an undefined role argument', () => {
+    storeNotifications([makeNote({ roles: ['manager'], readBy: [] })]);
+
+    const originalStorage = readStoredRaw();
+
+    expect(() =>
+      unreadNotificationsForRole(undefined as unknown as string),
+    ).not.toThrow();
+
+    expect(unreadNotificationsForRole(undefined as unknown as string)).toEqual([]);
+    expect(readStoredRaw()).toBe(originalStorage);
+  });
+
+  it('NOT-UT-206A: returns an empty array for a numeric role argument', () => {
+    storeNotifications([makeNote({ roles: ['manager'], readBy: [] })]);
+
+    const originalStorage = readStoredRaw();
+
+    expect(() =>
+      unreadNotificationsForRole(123 as unknown as string),
+    ).not.toThrow();
+
+    expect(unreadNotificationsForRole(123 as unknown as string)).toEqual([]);
+    expect(readStoredRaw()).toBe(originalStorage);
+  });
+
+  it('NOT-UT-206B: returns an empty array for an object role argument', () => {
+    storeNotifications([makeNote({ roles: ['manager'], readBy: [] })]);
+    const originalStorage = readStoredRaw();
+    expect(() =>
+      unreadNotificationsForRole({} as unknown as string),
+    ).not.toThrow();
+    expect(unreadNotificationsForRole({} as unknown as string)).toEqual([]);
+    expect(readStoredRaw()).toBe(originalStorage);
+  });
+});
+describe('unreadNotificationsForRole - D4: Stored Notification Validation and Filtering', () => {
+  it('NOT-UT-207: excludes invalid stored notifications while retaining valid unread notifications', () => {
+    storeNotifications([
+      makeNote({ id: 'n-1734000000001-abc12', title: '' }),
+      makeNote({ id: 'n-1734000000002-def34' }),
+    ]);
+
+    const result = unreadNotificationsForRole('manager');
+
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('n-1734000000002-def34');
+  });
+
+  it('NOT-UT-208: excludes notifications containing unsupported recipient roles', () => {
+    storeNotifications([
+      makeNote({
+        id: 'n-1734000000001-abc12',
+        roles: ['manager', 'visitor'],
+      }),
+      makeNote({ id: 'n-1734000000002-def34' }),
+    ]);
+
+    const result = unreadNotificationsForRole('manager');
+
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('n-1734000000002-def34');
+  });
+
+  it('NOT-UT-209: excludes notifications containing unsupported readBy roles', () => {
+    storeNotifications([
+      makeNote({
+        id: 'n-1734000000001-abc12',
+        readBy: ['visitor'],
+      }),
+      makeNote({ id: 'n-1734000000002-def34' }),
+    ]);
+
+    const result = unreadNotificationsForRole('manager');
+
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('n-1734000000002-def34');
+  });
+
+  it('NOT-UT-210: excludes notifications whose readBy role is not a recipient', () => {
+    storeNotifications([
+      makeNote({
+        id: 'n-1734000000001-abc12',
+        roles: ['manager'],
+        readBy: ['admin'],
+      }),
+      makeNote({ id: 'n-1734000000002-def34' }),
+    ]);
+
+    const result = unreadNotificationsForRole('manager');
+
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('n-1734000000002-def34');
+  });
+
+  it('NOT-UT-211: excludes notifications with an empty recipient roles array', () => {
+    storeNotifications([
+      makeNote({
+        id: 'n-1734000000001-abc12',
+        roles: [],
+      }),
+      makeNote({ id: 'n-1734000000002-def34' }),
+    ]);
+
+    const result = unreadNotificationsForRole('manager');
+
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('n-1734000000002-def34');
+  });
+
+  it('NOT-UT-212: excludes notifications with an invalid timestamp', () => {
+    storeNotifications([
+      makeNote({
+        id: 'n-1734000000001-abc12',
+        createdAt: 'not-a-valid-date',
+      }),
+      makeNote({ id: 'n-1734000000002-def34' }),
+    ]);
+
+    const result = unreadNotificationsForRole('manager');
+
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('n-1734000000002-def34');
+  });
+
+  it('NOT-UT-213: excludes notifications with an invalid ID', () => {
+    storeNotifications([
+      makeNote({ id: 'invalid-notification-id' }),
+      makeNote({ id: 'n-1734000000002-def34' }),
+    ]);
+
+    const result = unreadNotificationsForRole('manager');
+
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('n-1734000000002-def34');
+  });
+
+  it('NOT-UT-214: retains valid unread notifications when several invalid records are mixed into storage', () => {
+    storeNotifications([
+      makeNote({ id: 'invalid-id' }),
+      makeNote({
+        id: 'n-1734000000002-def34',
+        roles: ['manager', 'visitor'],
+      }),
+      makeNote({
+        id: 'n-1734000000003-ghi56',
+        createdAt: 'invalid-date',
+      }),
+      makeNote({ id: 'n-1734000000004-jkl78' }),
+    ]);
+
+    const result = unreadNotificationsForRole('manager');
+
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('n-1734000000004-jkl78');
+  });
+});
+
+describe('unreadNotificationsForRole - D5: Ordering and Read-only Behaviour', () => {
+  it('NOT-UT-215: returns unread notifications newest first', () => {
+    storeNotifications([
+      makeNote({
+        id: 'n-1734000000001-abc12',
+        createdAt: '2026-12-07T08:00:00.000Z',
+      }),
+      makeNote({
+        id: 'n-1734000000002-def34',
+        createdAt: '2026-12-07T11:00:00.000Z',
+      }),
+      makeNote({
+        id: 'n-1734000000003-ghi56',
+        createdAt: '2026-12-07T09:00:00.000Z',
+      }),
+    ]);
+
+    const result = unreadNotificationsForRole('manager');
+
+    expect(result.map((note) => note.id)).toEqual([
+      'n-1734000000002-def34',
+      'n-1734000000003-ghi56',
+      'n-1734000000001-abc12',
+    ]);
+  });
+
+  it('NOT-UT-216: preserves original relative order for equal timestamps', () => {
+    storeNotifications([
+      makeNote({ id: 'n-1734000000001-abc12' }),
+      makeNote({ id: 'n-1734000000002-def34' }),
+      makeNote({ id: 'n-1734000000003-ghi56' }),
+    ]);
+
+    const result = unreadNotificationsForRole('manager');
+
+    expect(result.map((note) => note.id)).toEqual([
+      'n-1734000000001-abc12',
+      'n-1734000000002-def34',
+      'n-1734000000003-ghi56',
+    ]);
+  });
+
+  it('NOT-UT-217: sorts timestamps by their actual chronological instant across timezone offsets', () => {
+    storeNotifications([
+      makeNote({
+        id: 'n-1734000000001-abc12',
+        createdAt: '2026-12-07T10:00:00.000+02:00',
+      }),
+      makeNote({
+        id: 'n-1734000000002-def34',
+        createdAt: '2026-12-07T09:30:00.000Z',
+      }),
+      makeNote({
+        id: 'n-1734000000003-ghi56',
+        createdAt: '2026-12-07T11:00:00.000+02:00',
+      }),
+    ]);
+
+    const result = unreadNotificationsForRole('manager');
+
+    expect(result.map((note) => note.id)).toEqual([
+      'n-1734000000002-def34',
+      'n-1734000000003-ghi56',
+      'n-1734000000001-abc12',
+    ]);
+  });
+
+  it('NOT-UT-218: retains the first valid occurrence when notification IDs are duplicated', () => {
+    storeNotifications([
+      makeNote({
+        id: 'n-1734000000001-abc12',
+        title: 'First stored notification',
+        readBy: [],
+      }),
+      makeNote({
+        id: 'n-1734000000001-abc12',
+        title: 'Second stored notification',
+        readBy: ['manager'],
+      }),
+    ]);
+
+    const result = unreadNotificationsForRole('manager');
+
+    expect(result).toHaveLength(1);
+    expect(result[0].title).toBe('First stored notification');
+  });
+
+  it('NOT-UT-219: does not modify stored notification data during retrieval', () => {
+    storeNotifications([
+      makeNote({ id: 'n-1734000000001-abc12', readBy: [] }),
+      makeNote({
+        id: 'n-1734000000002-def34',
+        readBy: ['admin'],
+      }),
+    ]);
+
+    const originalStorage = readStoredRaw();
+
+    unreadNotificationsForRole('manager');
+
+    expect(readStoredRaw()).toBe(originalStorage);
+  });
+
+  it('NOT-UT-220: repeated calls return consistent results without modifying storage', () => {
+    storeNotifications([
+      makeNote({ id: 'n-1734000000001-abc12' }),
+      makeNote({ id: 'n-1734000000002-def34' }),
+    ]);
+
+    const originalStorage = readStoredRaw();
+
+    const firstResult = unreadNotificationsForRole('manager');
+    const secondResult = unreadNotificationsForRole('manager');
+    expect(secondResult).toEqual(firstResult);
+    expect(readStoredRaw()).toBe(originalStorage);
   });
 });
