@@ -3,7 +3,8 @@ import { defineConfig, devices } from '@playwright/test';
 import { defineBddProject } from 'playwright-bdd';
 
 export default defineConfig({
-  fullyParallel: false,
+  fullyParallel: true,
+  workers: process.env.CI ? 2 : 4,
   reporter: 'list',
 
   use: {

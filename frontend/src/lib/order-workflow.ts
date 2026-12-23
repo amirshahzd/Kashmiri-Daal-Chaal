@@ -481,23 +481,39 @@ export function unreadNotificationsForRole(role: string): OrderNotification[] {
 
 export function markNotificationRead(id: string, role: string) {
   const r = normalizeStaffRole(role);
-  const list = readNotifications().map((n) => {
+  const list = readNotifications();
+  const target = list.find((n) => n.id === id);
+
+  if (!target || !target.roles.includes(r)) return;
+
+  const updated = list.map((n) => {
     if (n.id !== id) return n;
     if (n.readBy.includes(r)) return n;
     return { ...n, readBy: [...n.readBy, r] };
   });
-  localStorage.setItem(NOTIFY_KEY, JSON.stringify(list));
+
+  localStorage.setItem(NOTIFY_KEY, JSON.stringify(updated));
   emitNotify();
 }
 
 export function markAllNotificationsRead(role: string) {
   const r = normalizeStaffRole(role);
-  const fixed = readNotifications().map((n) => {
+  const list = readNotifications();
+
+  const hasUnread = list.some(
+    (n) => n.roles.includes(r) && !n.readBy.includes(r),
+  );
+
+  if (!hasUnread) return;
+
+  const updated = list.map((n) => {
     if (!n.roles.includes(r)) return n;
     if (n.readBy.includes(r)) return n;
+
     return { ...n, readBy: [...n.readBy, r] };
   });
-  localStorage.setItem(NOTIFY_KEY, JSON.stringify(fixed));
+
+  localStorage.setItem(NOTIFY_KEY, JSON.stringify(updated));
   emitNotify();
 }
 
