@@ -4,7 +4,7 @@ export class MenuPage {
   constructor(private readonly page: Page) {}
 
   async open() {
-    await this.page.goto('/menu');
+    await this.page.goto('/menu', { waitUntil: 'domcontentloaded' });
   }
 
   get heading() {

@@ -30,9 +30,8 @@ test('REG-002: registration rejects passwords that do not match', async ({ page 
   await accountPage.emailInput.fill('test.customer@example.com');
   await accountPage.passwordInput.fill('Password123');
   await accountPage.confirmPasswordInput.fill('Different123');
-
   await accountPage.createAccountButton.click();
-
+  await expect(page).toHaveURL(/\/account\?mode=register/);
   await expect(accountPage.heading).toBeVisible();
   await expect(accountPage.errorMessage).toHaveText('Passwords do not match.');
 });

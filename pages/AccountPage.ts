@@ -10,7 +10,7 @@ export class AccountPage {
   }
    async openRegistration() {
     await this.page.goto('/account?mode=register', {
-    waitUntil: 'networkidle',
+      waitUntil: 'domcontentloaded',
     });
   }
   get heading() {

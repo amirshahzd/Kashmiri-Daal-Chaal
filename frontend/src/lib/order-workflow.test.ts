@@ -8,11 +8,15 @@ import {
   defaultTabForRole,
   isAdminRole,
   canManagerProceed,
+  managerProceedToKitchen,
   generateDeliveryBarcode,
   findOrderByBarcode,
   markDeliveredByBarcode,
+  kitchenMarkReadyForDelivery,
   ORDERS_KEY,
   NOTIFY_KEY,
+  ORDERS_EVENT,
+  NOTIFY_EVENT,
 } from './order-workflow';
 
 describe('formatType', () => {
@@ -799,6 +803,1115 @@ describe('Delivery barcode and delivery workflow', () => {
       ) as OpsOrder;
 
       expect(lastOrder.status).toBe('delivered');
+    });
+  });
+});
+
+describe('Manager proceeds order to kitchen', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const createManagerOrder = (
+    overrides: Partial<OpsOrder> = {},
+  ): OpsOrder => ({
+    id: 'ORD-MGR-001',
+    status: 'received',
+    orderType: 'delivery',
+    total: 150,
+    customerName: 'Test Customer',
+    stageLocks: {},
+    workflowHistory: [],
+    ...overrides,
+  });
+
+  const saveManagerOrders = (...orders: OpsOrder[]) => {
+    localStorage.setItem(ORDERS_KEY, JSON.stringify(orders));
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('MGR-001: progresses a received order to preparing', () => {
+    const order = createManagerOrder();
+    saveManagerOrders(order);
+
+    const result = managerProceedToKitchen(order.id, 'Test Manager');
+
+    expect(result).toEqual({
+      ok: true,
+      message:
+        'Status updated: proceeded for preparation. Kitchen has been notified.',
+    });
+
+    const savedOrders = JSON.parse(
+      localStorage.getItem(ORDERS_KEY)!,
+    ) as OpsOrder[];
+
+    expect(savedOrders[0].status).toBe('preparing');
+  });
+
+  it('MGR-002: progresses an accepted order to preparing', () => {
+    const order = createManagerOrder({ status: 'accepted' });
+    saveManagerOrders(order);
+
+    const result = managerProceedToKitchen(order.id, 'Test Manager');
+
+    expect(result.ok).toBe(true);
+
+    const savedOrders = JSON.parse(
+      localStorage.getItem(ORDERS_KEY)!,
+    ) as OpsOrder[];
+
+    expect(savedOrders[0].status).toBe('preparing');
+  });
+
+  it('MGR-003: locks manager progression and preserves other stage locks', () => {
+    const order = createManagerOrder({
+      stageLocks: {
+        managerProceed: false,
+        kitchenReady: true,
+        dispatch: true,
+      },
+    });
+    saveManagerOrders(order);
+
+    const result = managerProceedToKitchen(order.id, 'Test Manager');
+
+    expect(result.ok).toBe(true);
+
+    const savedOrders = JSON.parse(
+      localStorage.getItem(ORDERS_KEY)!,
+    ) as OpsOrder[];
+
+    expect(savedOrders[0].stageLocks).toEqual({
+      managerProceed: true,
+      kitchenReady: true,
+      dispatch: true,
+    });
+    expect(savedOrders[0].stageLocks).not.toHaveProperty('adminUnlocked');
+  });
+
+  it('MGR-004: clears an existing admin unlock after successful progression', () => {
+    const order = createManagerOrder({
+      stageLocks: {
+        managerProceed: true,
+        adminUnlocked: 'managerProceed',
+      },
+    });
+    saveManagerOrders(order);
+
+    const result = managerProceedToKitchen(order.id, 'Test Manager');
+
+    expect(result.ok).toBe(true);
+
+    const savedOrders = JSON.parse(
+      localStorage.getItem(ORDERS_KEY)!,
+    ) as OpsOrder[];
+
+    expect(savedOrders[0].stageLocks?.managerProceed).toBe(true);
+    expect(savedOrders[0].stageLocks?.adminUnlocked).toBeUndefined();
+  });
+
+  it('MGR-005: preserves existing workflow history and appends a new entry', () => {
+    const previousHistory = [
+      {
+        at: '2026-12-20T10:00:00.000Z',
+        by: 'Test Employee',
+        action: 'Order received',
+        status: 'received',
+      },
+    ];
+
+    const order = createManagerOrder({
+      workflowHistory: previousHistory,
+    });
+    saveManagerOrders(order);
+
+    managerProceedToKitchen(order.id, 'Test Manager');
+
+    const savedOrders = JSON.parse(
+      localStorage.getItem(ORDERS_KEY)!,
+    ) as OpsOrder[];
+
+    expect(savedOrders[0].workflowHistory).toHaveLength(2);
+    expect(savedOrders[0].workflowHistory?.[0]).toEqual(
+      previousHistory[0],
+    );
+    expect(savedOrders[0].workflowHistory?.[1]).toMatchObject({
+      by: 'Test Manager',
+      action: 'Proceeded for preparation — sent to kitchen',
+      status: 'preparing',
+    });
+    expect(
+      Number.isNaN(
+        Date.parse(savedOrders[0].workflowHistory![1].at),
+      ),
+    ).toBe(false);
+  });
+
+  it('MGR-006: creates workflow history when it is missing', () => {
+    const order = createManagerOrder({
+      workflowHistory: undefined,
+    });
+    saveManagerOrders(order);
+
+    managerProceedToKitchen(order.id, 'Test Manager');
+
+    const savedOrders = JSON.parse(
+      localStorage.getItem(ORDERS_KEY)!,
+    ) as OpsOrder[];
+
+    expect(savedOrders[0].workflowHistory).toHaveLength(1);
+    expect(savedOrders[0].workflowHistory?.[0]).toMatchObject({
+      by: 'Test Manager',
+      action: 'Proceeded for preparation — sent to kitchen',
+      status: 'preparing',
+    });
+  });
+
+  it('MGR-007: retains only the latest 40 workflow history entries', () => {
+    const previousHistory = Array.from({ length: 40 }, (_, index) => ({
+      at: `2026-12-20T10:${String(index).padStart(2, '0')}:00.000Z`,
+      by: `Employee ${index + 1}`,
+      action: `Previous action ${index + 1}`,
+      status: 'received',
+    }));
+
+    const order = createManagerOrder({
+      workflowHistory: previousHistory,
+    });
+    saveManagerOrders(order);
+
+    managerProceedToKitchen(order.id, 'Test Manager');
+
+    const savedOrders = JSON.parse(
+      localStorage.getItem(ORDERS_KEY)!,
+    ) as OpsOrder[];
+
+    const history = savedOrders[0].workflowHistory!;
+
+    expect(history).toHaveLength(40);
+    expect(history[0].action).toBe('Previous action 2');
+    expect(history[39]).toMatchObject({
+      by: 'Test Manager',
+      action: 'Proceeded for preparation — sent to kitchen',
+      status: 'preparing',
+    });
+  });
+
+  it('MGR-008: preserves unrelated order information during progression', () => {
+    const order = createManagerOrder({
+      paymentStatus: 'paid',
+      payment: 'Card',
+      customerPhone: '07123456789',
+      customerEmail: 'customer@example.com',
+      deliveryAddress: '10 Test Street',
+      specialInstructions: 'No onions',
+      items: [
+        {
+          name: 'Daal Chawal',
+          quantity: 2,
+          unitPrice: 75,
+          lineTotal: 150,
+          specialInstructions: 'Extra spicy',
+        },
+      ],
+    });
+    saveManagerOrders(order);
+
+    managerProceedToKitchen(order.id, 'Test Manager');
+
+    const savedOrders = JSON.parse(
+      localStorage.getItem(ORDERS_KEY)!,
+    ) as OpsOrder[];
+
+    expect(savedOrders[0]).toMatchObject({
+      id: order.id,
+      status: 'preparing',
+      paymentStatus: 'paid',
+      payment: 'Card',
+      customerName: 'Test Customer',
+      customerPhone: '07123456789',
+      customerEmail: 'customer@example.com',
+      deliveryAddress: '10 Test Street',
+      specialInstructions: 'No onions',
+      items: order.items,
+    });
+  });
+
+  it('MGR-009: rejects an order that does not exist', () => {
+    const result = managerProceedToKitchen(
+      'ORD-MISSING-001',
+      'Test Manager',
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      message: 'Order not found.',
+    });
+
+    expect(localStorage.getItem(ORDERS_KEY)).toBeNull();
+    expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
+  });
+
+  it('MGR-010: rejects an order with an unsupported status', () => {
+    const order = createManagerOrder({ status: 'cancelled' });
+    saveManagerOrders(order);
+
+    const result = managerProceedToKitchen(order.id, 'Test Manager');
+
+    expect(result).toEqual({
+      ok: false,
+      message: 'Order is not waiting for manager verification.',
+    });
+
+    const savedOrders = JSON.parse(
+      localStorage.getItem(ORDERS_KEY)!,
+    ) as OpsOrder[];
+
+    expect(savedOrders[0]).toEqual(order);
+    expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
+  });
+
+  it('MGR-011: rejects an order without a valid order type', () => {
+    const order = createManagerOrder({
+      orderType: ' ',
+      type: undefined,
+    });
+    saveManagerOrders(order);
+
+    const result = managerProceedToKitchen(order.id, 'Test Manager');
+
+    expect(result).toEqual({
+      ok: false,
+      message: 'Order is not waiting for manager verification.',
+    });
+
+    const savedOrders = JSON.parse(
+      localStorage.getItem(ORDERS_KEY)!,
+    ) as OpsOrder[];
+
+    expect(savedOrders[0]).toEqual(order);
+  });
+
+  it('MGR-012: rejects an order when manager progression is locked', () => {
+    const order = createManagerOrder({
+      stageLocks: {
+        managerProceed: true,
+      },
+    });
+    saveManagerOrders(order);
+
+    const result = managerProceedToKitchen(order.id, 'Test Manager');
+
+    expect(result).toEqual({
+      ok: false,
+      message:
+        'This stage is locked. Only an admin can unlock it to update again.',
+    });
+
+    const savedOrders = JSON.parse(
+      localStorage.getItem(ORDERS_KEY)!,
+    ) as OpsOrder[];
+
+    expect(savedOrders[0]).toEqual(order);
+    expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
+  });
+
+  it('MGR-013: rejects manager progression when only another stage is unlocked', () => {
+    const order = createManagerOrder({
+      stageLocks: {
+        managerProceed: true,
+        adminUnlocked: 'dispatch',
+      },
+    });
+    saveManagerOrders(order);
+
+    const result = managerProceedToKitchen(order.id, 'Test Manager');
+
+    expect(result).toEqual({
+      ok: false,
+      message:
+        'This stage is locked. Only an admin can unlock it to update again.',
+    });
+
+    const savedOrders = JSON.parse(
+      localStorage.getItem(ORDERS_KEY)!,
+    ) as OpsOrder[];
+
+    expect(savedOrders[0]).toEqual(order);
+  });
+
+  it('MGR-014: rejects an order that is already preparing', () => {
+    const order = createManagerOrder({ status: 'preparing' });
+    saveManagerOrders(order);
+
+    const result = managerProceedToKitchen(order.id, 'Test Manager');
+
+    expect(result).toEqual({
+      ok: false,
+      message: 'Order is not waiting for manager verification.',
+    });
+
+    const savedOrders = JSON.parse(
+      localStorage.getItem(ORDERS_KEY)!,
+    ) as OpsOrder[];
+
+    expect(savedOrders[0]).toEqual(order);
+    expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
+  });
+
+  it('MGR-015: persists the updated order in localStorage', () => {
+    const order = createManagerOrder();
+    saveManagerOrders(order);
+
+    managerProceedToKitchen(order.id, 'Test Manager');
+
+    const savedOrders = JSON.parse(
+      localStorage.getItem(ORDERS_KEY)!,
+    ) as OpsOrder[];
+
+    expect(savedOrders).toHaveLength(1);
+    expect(savedOrders[0].status).toBe('preparing');
+  });
+
+  it('MGR-016: updates only the target order when multiple orders exist', () => {
+    const targetOrder = createManagerOrder();
+    const otherOrder = createManagerOrder({
+      id: 'ORD-MGR-002',
+      status: 'accepted',
+      customerName: 'Other Customer',
+    });
+
+    saveManagerOrders(targetOrder, otherOrder);
+
+    managerProceedToKitchen(targetOrder.id, 'Test Manager');
+
+    const savedOrders = JSON.parse(
+      localStorage.getItem(ORDERS_KEY)!,
+    ) as OpsOrder[];
+
+    expect(savedOrders).toHaveLength(2);
+    expect(savedOrders[0].status).toBe('preparing');
+    expect(savedOrders[1]).toEqual(otherOrder);
+  });
+
+  it('MGR-017: updates the matching last-order record', () => {
+    const order = createManagerOrder();
+
+    saveManagerOrders(order);
+    localStorage.setItem('kdc-last-order', JSON.stringify(order));
+
+    managerProceedToKitchen(order.id, 'Test Manager');
+
+    const lastOrder = JSON.parse(
+      localStorage.getItem('kdc-last-order')!,
+    ) as OpsOrder;
+
+    expect(lastOrder.status).toBe('preparing');
+    expect(lastOrder.stageLocks?.managerProceed).toBe(true);
+  });
+
+  it('MGR-018: recovers an order from last-order storage when absent from the main list', () => {
+    const order = createManagerOrder();
+
+    localStorage.setItem('kdc-last-order', JSON.stringify(order));
+
+    const result = managerProceedToKitchen(order.id, 'Test Manager');
+
+    expect(result.ok).toBe(true);
+
+    const savedOrders = JSON.parse(
+      localStorage.getItem(ORDERS_KEY)!,
+    ) as OpsOrder[];
+
+    expect(savedOrders).toHaveLength(1);
+    expect(savedOrders[0].id).toBe(order.id);
+    expect(savedOrders[0].status).toBe('preparing');
+
+    const lastOrder = JSON.parse(
+      localStorage.getItem('kdc-last-order')!,
+    ) as OpsOrder;
+
+    expect(lastOrder.status).toBe('preparing');
+  });
+
+  it('MGR-019: propagates a main order storage write failure', () => {
+    const order = createManagerOrder();
+    saveManagerOrders(order);
+
+    const originalSetItem = Storage.prototype.setItem;
+
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(
+      (key: string, value: string) => {
+        if (key === ORDERS_KEY) {
+          throw new Error('Storage write failed');
+        }
+
+        originalSetItem.call(localStorage, key, value);
+      },
+    );
+    expect(() =>
+      managerProceedToKitchen(order.id, 'Test Manager'),
+    ).toThrow('Storage write failed');
+
+    const savedOrders = JSON.parse(
+      localStorage.getItem(ORDERS_KEY)!,
+    ) as OpsOrder[];
+
+    expect(savedOrders).toEqual([order]);
+
+    expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
+  });
+
+  it('MGR-020: creates a notification after successful progression', () => {
+    const order = createManagerOrder();
+    saveManagerOrders(order);
+
+    const result = managerProceedToKitchen(order.id, 'Test Manager');
+
+    expect(result.ok).toBe(true);
+
+    const notifications = JSON.parse(
+      localStorage.getItem(NOTIFY_KEY)!,
+    );
+
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0].orderId).toBe(order.id);
+  });
+
+  it('MGR-021: sends the notification to kitchen and admin only', () => {
+    const order = createManagerOrder();
+    saveManagerOrders(order);
+
+    managerProceedToKitchen(order.id, 'Test Manager');
+
+    const notifications = JSON.parse(
+      localStorage.getItem(NOTIFY_KEY)!,
+    );
+
+    expect(notifications[0].roles).toEqual(['kitchen', 'admin']);
+  });
+
+  it('MGR-022: includes the correct notification title and body', () => {
+    const order = createManagerOrder();
+    saveManagerOrders(order);
+
+    managerProceedToKitchen(order.id, 'Test Manager');
+
+    const notifications = JSON.parse(
+      localStorage.getItem(NOTIFY_KEY)!,
+    );
+
+    expect(notifications[0]).toMatchObject({
+      orderId: order.id,
+      title: 'Order received in kitchen',
+      body: `${order.customerName} · ${order.id} — manager pressed Proceed to kitchen. Status: proceeded for preparation.`,
+      roles: ['kitchen', 'admin'],
+    });
+  });
+
+  it('MGR-023: uses Customer when the customer name is missing', () => {
+    const order = createManagerOrder({
+      customerName: undefined,
+    });
+    saveManagerOrders(order);
+
+    managerProceedToKitchen(order.id, 'Test Manager');
+
+    const notifications = JSON.parse(
+      localStorage.getItem(NOTIFY_KEY)!,
+    );
+
+    expect(notifications[0].body).toContain(
+      `Customer · ${order.id}`,
+    );
+  });
+
+  it('MGR-024: does not create a notification when progression is rejected', () => {
+    const order = createManagerOrder({
+      status: 'cancelled',
+    });
+    saveManagerOrders(order);
+
+    const result = managerProceedToKitchen(order.id, 'Test Manager');
+
+    expect(result.ok).toBe(false);
+    expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
+  });
+
+  it('MGR-025: identifies the partial update when notification storage fails', () => {
+    const order = createManagerOrder();
+    saveManagerOrders(order);
+
+    const originalSetItem = Storage.prototype.setItem;
+
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(
+      (key: string, value: string) => {
+        if (key === NOTIFY_KEY) {
+          throw new Error('Notification storage failed');
+        }
+
+        originalSetItem.call(localStorage, key, value);
+      },
+    );
+
+    expect(() =>
+      managerProceedToKitchen(order.id, 'Test Manager'),
+    ).toThrow('Notification storage failed');
+
+    // The order update occurs before notification persistence.
+    const savedOrders = JSON.parse(
+      localStorage.getItem(ORDERS_KEY)!,
+    ) as OpsOrder[];
+
+    expect(savedOrders[0].status).toBe('preparing');
+    expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
+  });
+  it('MGR-026: dispatches the orders-change event after successful progression', () => {
+    const order = createManagerOrder();
+    saveManagerOrders(order);
+
+    const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+
+    const result = managerProceedToKitchen(order.id, 'Test Manager');
+
+    expect(result.ok).toBe(true);
+    expect(
+      dispatchSpy.mock.calls.filter(([event]) => event.type === ORDERS_EVENT),
+    ).toHaveLength(1);
+  });
+
+  it('MGR-027: dispatches the storage event after successful progression', () => {
+    const order = createManagerOrder();
+    saveManagerOrders(order);
+
+    const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+
+    const result = managerProceedToKitchen(order.id, 'Test Manager');
+
+    expect(result.ok).toBe(true);
+    expect(
+      dispatchSpy.mock.calls.filter(([event]) => event.type === 'storage'),
+    ).toHaveLength(1);
+  });
+
+  it('MGR-028: dispatches the notification-change event after successful progression', () => {
+    const order = createManagerOrder();
+    saveManagerOrders(order);
+
+    const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+
+    const result = managerProceedToKitchen(order.id, 'Test Manager');
+
+    expect(result.ok).toBe(true);
+    expect(
+      dispatchSpy.mock.calls.filter(([event]) => event.type === NOTIFY_EVENT),
+    ).toHaveLength(1);
+  });
+
+  it('MGR-029: does not dispatch workflow events when progression is rejected', () => {
+    const order = createManagerOrder({
+      status: 'cancelled',
+    });
+    saveManagerOrders(order);
+
+    const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+
+    const result = managerProceedToKitchen(order.id, 'Test Manager');
+
+    expect(result.ok).toBe(false);
+    expect(dispatchSpy).not.toHaveBeenCalled();
+    expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
+  });
+});
+
+describe('Kitchen marks order ready for delivery', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const createKitchenOrder = (
+    overrides: Partial<OpsOrder> = {},
+  ): OpsOrder => ({
+    id: 'ORD-KITCHEN-001',
+    status: 'preparing',
+    orderType: 'delivery',
+    total: 150,
+    customerName: 'Test Customer',
+    stageLocks: {},
+    workflowHistory: [],
+    ...overrides,
+  });
+
+  const saveKitchenOrders = (...orders: OpsOrder[]) => {
+    localStorage.setItem(ORDERS_KEY, JSON.stringify(orders));
+  };
+
+  const readSavedKitchenOrders = (): OpsOrder[] =>
+    JSON.parse(localStorage.getItem(ORDERS_KEY) || '[]') as OpsOrder[];
+
+  const readSavedKitchenNotifications = () =>
+    JSON.parse(localStorage.getItem(NOTIFY_KEY) || '[]') as Array<{
+      orderId: string;
+      title: string;
+      body: string;
+      roles: string[];
+    }>;
+
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  // Eligibility and successful progression
+
+  it('KITCHEN-001: allows a preparing order to progress', () => {
+    const order = createKitchenOrder();
+    saveKitchenOrders(order);
+
+    expect(kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff').ok).toBe(true);
+  });
+
+  it('KITCHEN-002: allows a cooking order to progress', () => {
+    const order = createKitchenOrder({ status: 'cooking' });
+    saveKitchenOrders(order);
+
+    expect(kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff').ok).toBe(true);
+  });
+
+  it('KITCHEN-003: allows an accepted order to progress', () => {
+    const order = createKitchenOrder({ status: 'accepted' });
+    saveKitchenOrders(order);
+
+    expect(kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff').ok).toBe(true);
+  });
+
+  it('KITCHEN-004: rejects an order that does not exist', () => {
+    saveKitchenOrders();
+
+    const result = kitchenMarkReadyForDelivery('MISSING-ORDER', 'Kitchen Staff');
+
+    expect(result).toEqual({
+      ok: false,
+      message: 'Order not found.',
+    });
+    expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
+  });
+
+  it('KITCHEN-005: rejects an order in received status', () => {
+    const order = createKitchenOrder({ status: 'received' });
+    saveKitchenOrders(order);
+
+    expect(kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff').ok).toBe(false);
+  });
+
+  it('KITCHEN-006: rejects a cancelled order', () => {
+    const order = createKitchenOrder({ status: 'cancelled' });
+    saveKitchenOrders(order);
+
+    expect(kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff').ok).toBe(false);
+  });
+
+  it('KITCHEN-007: rejects a delivered order', () => {
+    const order = createKitchenOrder({ status: 'delivered' });
+    saveKitchenOrders(order);
+
+    expect(kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff').ok).toBe(false);
+  });
+
+  it('KITCHEN-008: rejects an order already out for delivery', () => {
+    const order = createKitchenOrder({ status: 'out_for_delivery' });
+    saveKitchenOrders(order);
+
+    expect(kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff').ok).toBe(false);
+  });
+
+  it('KITCHEN-009: rejects an order when the kitchen-ready stage is locked', () => {
+    const order = createKitchenOrder({
+      stageLocks: { kitchenReady: true },
+    });
+    saveKitchenOrders(order);
+
+    expect(kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff').ok).toBe(false);
+  });
+
+  it('KITCHEN-010: rejects an order when a different stage is unlocked', () => {
+    const order = createKitchenOrder({
+      stageLocks: {
+        kitchenReady: true,
+        adminUnlocked: 'managerProceed',
+      },
+    });
+    saveKitchenOrders(order);
+
+    expect(kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff').ok).toBe(false);
+  });
+
+  // Admin override behaviour
+
+  it('KITCHEN-011: allows progression with a matching kitchen-ready admin unlock', () => {
+    const order = createKitchenOrder({
+      stageLocks: {
+        kitchenReady: true,
+        adminUnlocked: 'kitchenReady',
+      },
+    });
+    saveKitchenOrders(order);
+
+    expect(kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff').ok).toBe(true);
+  });
+
+  it('KITCHEN-012: allows progression with a general admin unlock', () => {
+    const order = createKitchenOrder({
+      stageLocks: {
+        kitchenReady: true,
+        adminUnlocked: true,
+      },
+    });
+    saveKitchenOrders(order);
+
+    expect(kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff').ok).toBe(true);
+  });
+
+  it('KITCHEN-013: allows a ready order to be processed again after admin unlock', () => {
+    const order = createKitchenOrder({
+      status: 'ready',
+      stageLocks: {
+        kitchenReady: true,
+        adminUnlocked: 'kitchenReady',
+      },
+    });
+    saveKitchenOrders(order);
+
+    expect(kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff').ok).toBe(true);
+  });
+
+  it('KITCHEN-014: clears the admin unlock after successful progression', () => {
+    const order = createKitchenOrder({
+      stageLocks: { adminUnlocked: 'kitchenReady' },
+    });
+    saveKitchenOrders(order);
+
+    kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    expect(readSavedKitchenOrders()[0].stageLocks?.adminUnlocked).toBeUndefined();
+  });
+
+  it('KITCHEN-015: preserves unrelated stage locks', () => {
+    const order = createKitchenOrder({
+      stageLocks: {
+        managerProceed: true,
+        adminUnlocked: 'kitchenReady',
+      },
+    });
+    saveKitchenOrders(order);
+
+    kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    expect(readSavedKitchenOrders()[0].stageLocks).toEqual({
+      managerProceed: true,
+      kitchenReady: true,
+      adminUnlocked: undefined,
+    });
+  });
+
+  // Order update and barcode
+
+  it('KITCHEN-016: changes the order status to ready', () => {
+    const order = createKitchenOrder();
+    saveKitchenOrders(order);
+
+    kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    expect(readSavedKitchenOrders()[0].status).toBe('ready');
+  });
+
+  it('KITCHEN-017: generates a barcode when the order has none', () => {
+    const order = createKitchenOrder();
+    saveKitchenOrders(order);
+
+    kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    expect(readSavedKitchenOrders()[0].deliveryBarcode).toMatch(
+      /^KDC[A-Z0-9]+$/,
+    );
+  });
+
+  it('KITCHEN-018: preserves an existing delivery barcode', () => {
+    const order = createKitchenOrder({
+      deliveryBarcode: 'KDCEXISTING123',
+    });
+    saveKitchenOrders(order);
+
+    kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    expect(readSavedKitchenOrders()[0].deliveryBarcode).toBe('KDCEXISTING123');
+  });
+
+  it('KITCHEN-019: preserves unrelated order properties', () => {
+    const order = createKitchenOrder({
+      customerPhone: '07123456789',
+      deliveryAddress: 'Test Address',
+      specialInstructions: 'No onions',
+      total: 275,
+    });
+    saveKitchenOrders(order);
+
+    kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    const saved = readSavedKitchenOrders()[0];
+
+    expect(saved.customerPhone).toBe('07123456789');
+    expect(saved.deliveryAddress).toBe('Test Address');
+    expect(saved.specialInstructions).toBe('No onions');
+    expect(saved.total).toBe(275);
+  });
+
+  it('KITCHEN-020: updates only the target order when multiple orders exist', () => {
+    const target = createKitchenOrder();
+    const other = createKitchenOrder({
+      id: 'ORD-KITCHEN-002',
+      status: 'preparing',
+    });
+    saveKitchenOrders(target, other);
+
+    kitchenMarkReadyForDelivery(target.id, 'Kitchen Staff');
+
+    const saved = readSavedKitchenOrders();
+
+    expect(saved.find((order) => order.id === target.id)?.status).toBe('ready');
+    expect(saved.find((order) => order.id === other.id)?.status).toBe('preparing');
+  });
+
+  it('KITCHEN-021: appends workflow history with the actor and ready status', () => {
+    const order = createKitchenOrder();
+    saveKitchenOrders(order);
+
+    kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    const history = readSavedKitchenOrders()[0].workflowHistory!;
+
+    expect(history).toHaveLength(1);
+    expect(history[0].by).toBe('Kitchen Staff');
+    expect(history[0].status).toBe('ready');
+    expect(history[0].action).toContain('Kitchen finished');
+    expect(Number.isNaN(Date.parse(history[0].at))).toBe(false);
+  });
+
+  it('KITCHEN-022: preserves existing workflow history', () => {
+    const previousHistory = [
+      {
+        at: '2026-01-01T10:00:00.000Z',
+        by: 'Manager',
+        action: 'Order accepted',
+        status: 'preparing',
+      },
+    ];
+
+    const order = createKitchenOrder({
+      workflowHistory: previousHistory,
+    });
+    saveKitchenOrders(order);
+
+    kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    const history = readSavedKitchenOrders()[0].workflowHistory!;
+
+    expect(history).toHaveLength(2);
+    expect(history[0]).toEqual(previousHistory[0]);
+    expect(history[1].by).toBe('Kitchen Staff');
+  });
+
+  it('KITCHEN-023: creates workflow history when no previous history exists', () => {
+    const order = createKitchenOrder({
+      workflowHistory: undefined,
+    });
+    saveKitchenOrders(order);
+
+    kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    expect(readSavedKitchenOrders()[0].workflowHistory).toHaveLength(1);
+  });
+
+  // Notifications
+
+  it('KITCHEN-024: creates a notification for manager, admin and delivery', () => {
+    const order = createKitchenOrder();
+    saveKitchenOrders(order);
+
+    kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    const notification = readSavedKitchenNotifications()[0];
+
+    expect(notification.title).toBe('Food is ready to deliver');
+    expect(notification.roles).toEqual(['manager', 'admin', 'delivery']);
+  });
+
+  it('KITCHEN-025: includes the collection message for takeaway orders', () => {
+    const order = createKitchenOrder({ orderType: 'takeaway' });
+    saveKitchenOrders(order);
+
+    kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    expect(readSavedKitchenNotifications()[0].body).toContain(
+      'Customer will collect as take away.',
+    );
+  });
+
+  it('KITCHEN-026: uses Customer when the customer name is missing', () => {
+    const order = createKitchenOrder({ customerName: undefined });
+    saveKitchenOrders(order);
+
+    kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    expect(readSavedKitchenNotifications()[0].body).toContain('Customer ·');
+  });
+
+  it('KITCHEN-027: includes the order ID and barcode in the notification body', () => {
+    const order = createKitchenOrder({
+      deliveryBarcode: 'KDC-TEST-123',
+    });
+    saveKitchenOrders(order);
+
+    kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    const body = readSavedKitchenNotifications()[0].body;
+
+    expect(body).toContain(order.id);
+    expect(body).toContain('KDC-TEST-123');
+  });
+
+  it('KITCHEN-028: does not create a notification when progression is rejected', () => {
+    const order = createKitchenOrder({ status: 'cancelled' });
+    saveKitchenOrders(order);
+
+    const result = kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    expect(result.ok).toBe(false);
+    expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
+  });
+
+  // Persistence, events and failures
+
+  it('KITCHEN-029: persists the updated order in local storage', () => {
+    const order = createKitchenOrder();
+    saveKitchenOrders(order);
+
+    kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    expect(readSavedKitchenOrders()[0].status).toBe('ready');
+  });
+
+  it('KITCHEN-030: dispatches orders-change and storage events after success', () => {
+    const order = createKitchenOrder();
+    saveKitchenOrders(order);
+
+    const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+
+    const result = kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    const eventTypes = dispatchSpy.mock.calls.map(([event]) => event.type);
+
+    expect(result.ok).toBe(true);
+    expect(eventTypes).toContain(ORDERS_EVENT);
+    expect(eventTypes).toContain('storage');
+  });
+
+  it('KITCHEN-031: dispatches the notification-change event after success', () => {
+    const order = createKitchenOrder();
+    saveKitchenOrders(order);
+
+    const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+
+    kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    expect(
+      dispatchSpy.mock.calls.filter(([event]) => event.type === NOTIFY_EVENT),
+    ).toHaveLength(1);
+  });
+
+  it('KITCHEN-032: does not dispatch workflow events when progression is rejected', () => {
+    const order = createKitchenOrder({ status: 'cancelled' });
+    saveKitchenOrders(order);
+
+    const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+
+    const result = kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    expect(result.ok).toBe(false);
+    expect(dispatchSpy).not.toHaveBeenCalled();
+  });
+
+  it('KITCHEN-033: throws and does not create a notification when order storage fails', () => {
+    const order = createKitchenOrder();
+    saveKitchenOrders(order);
+
+    const originalSetItem = Storage.prototype.setItem;
+
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(
+      (key: string, value: string) => {
+        if (key === ORDERS_KEY) {
+          throw new Error('Order storage failed');
+        }
+
+        originalSetItem.call(localStorage, key, value);
+      },
+    );
+
+    expect(() =>
+      kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff'),
+    ).toThrow('Order storage failed');
+
+    expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
+  });
+
+  it('KITCHEN-034: identifies the partial update when notification storage fails', () => {
+    const order = createKitchenOrder();
+    saveKitchenOrders(order);
+
+    const originalSetItem = Storage.prototype.setItem;
+
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(
+      (key: string, value: string) => {
+        if (key === NOTIFY_KEY) {
+          throw new Error('Notification storage failed');
+        }
+
+        originalSetItem.call(localStorage, key, value);
+      },
+    );
+
+    expect(() =>
+      kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff'),
+    ).toThrow('Notification storage failed');
+
+    expect(readSavedKitchenOrders()[0].status).toBe('ready');
+    expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
+  });
+
+  it('KITCHEN-035: returns the correct success message', () => {
+    const order = createKitchenOrder();
+    saveKitchenOrders(order);
+
+    const result = kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    expect(result).toEqual({
+      ok: true,
+      message: 'Status updated: ready to deliver. Manager notified.',
+    });
+  });
+
+  it('KITCHEN-036: returns the correct rejection message for an ineligible order', () => {
+    const order = createKitchenOrder({ status: 'cancelled' });
+    saveKitchenOrders(order);
+
+    const result = kitchenMarkReadyForDelivery(order.id, 'Kitchen Staff');
+
+    expect(result).toEqual({
+      ok: false,
+      message: 'Order is not in kitchen preparation.',
     });
   });
 });

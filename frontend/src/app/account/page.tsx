@@ -128,9 +128,14 @@ function AccountInner() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [isHydrated, setIsHydrated] = useState(false);
   const [showTrack, setShowTrack] = useState(false);
   const [trackOrder, setTrackOrder] = useState<LocalOrder | null>(null);
   const [trackOrderNumber, setTrackOrderNumber] = useState('');
+
+  useEffect(() => {
+    setIsHydrated(true);
+  }, []);
 
   const refreshTrackableOrder = useCallback(() => {
     const list = readLocalOrdersList();
@@ -649,7 +654,11 @@ function AccountInner() {
         )}
       </div>
 
-      <form key={mode} onSubmit={(e) => void onSubmit(e)} className="mt-8 space-y-4">
+      <form
+        key={mode}
+        onSubmit={(e) => void onSubmit(e)}
+        className="mt-8 space-y-4"
+      >
         {mode === 'register' && (
           <>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -750,7 +759,11 @@ function AccountInner() {
           </>
         )}
 
-        <button type="submit" disabled={busy} className="kdc-button kdc-button-primary w-full disabled:opacity-60">
+        <button
+          type="submit"
+          disabled={busy || !isHydrated}
+          className="kdc-button kdc-button-primary w-full disabled:opacity-60"
+        >
           {busy
             ? 'Please wait…'
             : mode === 'login'
