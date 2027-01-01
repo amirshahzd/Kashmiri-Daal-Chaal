@@ -142,7 +142,7 @@ export function markDeliveredByBarcode(
       order: current,
     };
   }
-  if (!['ready', 'out_for_delivery', 'preparing', 'cooking'].includes(current.status)) {
+  if (current.status !== 'out_for_delivery') {
     return {
       ok: false,
       message: `Order is still “${labelStatus(current.status)}” and cannot be marked delivered yet.`,

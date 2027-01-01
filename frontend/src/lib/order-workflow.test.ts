@@ -657,13 +657,8 @@ describe('Delivery barcode and delivery workflow', () => {
       expect(result.order?.status).toBe(status);
     });
 
-    it.each([
-      ['UT-BDD-079', 'ready'],
-      ['UT-BDD-080', 'out_for_delivery'],
-      ['UT-BDD-081', 'preparing'],
-      ['UT-BDD-082', 'cooking'],
-    ])('%s: successfully marks a %s order as delivered', (_id, status) => {
-      const order = createOrder({ status });
+    it('UT-BDD-080: successfully marks an out-for-delivery order as delivered', () => {
+      const order = createOrder({ status: 'out_for_delivery' });
       saveOrders(order);
 
       const result = markDeliveredByBarcode(order.deliveryBarcode!);
@@ -673,8 +668,34 @@ describe('Delivery barcode and delivery workflow', () => {
       expect(result.order?.status).toBe('delivered');
     });
 
+    it.each([
+      ['UT-BDD-079', 'ready'],
+      ['UT-BDD-081', 'preparing'],
+      ['UT-BDD-082', 'cooking'],
+    ])('%s: rejects barcode delivery when the order is %s', (_id, status) => {
+      const order = createOrder({ status });
+      saveOrders(order);
+
+      const result = markDeliveredByBarcode(order.deliveryBarcode!, 'driver-007');
+
+      expect(result.ok).toBe(false);
+      expect(result.message).toContain('cannot be marked delivered');
+      expect(result.order?.status).toBe(status);
+      expect(result.order?.deliveredAt).toBeUndefined();
+      expect(result.order?.deliveredBy).toBeUndefined();
+      expect(localStorage.getItem(NOTIFY_KEY)).toBeNull();
+
+      const savedOrders = JSON.parse(
+        localStorage.getItem(ORDERS_KEY)!,
+      ) as OpsOrder[];
+
+      expect(savedOrders[0].status).toBe(status);
+      expect(savedOrders[0].deliveredAt).toBeUndefined();
+      expect(savedOrders[0].deliveredBy).toBeUndefined();
+    });
+
     it('UT-BDD-083: records the driver who confirmed delivery', () => {
-      const order = createOrder();
+      const order = createOrder({ status: 'out_for_delivery' });
       saveOrders(order);
 
       const result = markDeliveredByBarcode(
@@ -686,7 +707,7 @@ describe('Delivery barcode and delivery workflow', () => {
     });
 
     it('UT-BDD-084: records a valid delivery timestamp', () => {
-      const order = createOrder();
+      const order = createOrder({ status: 'out_for_delivery' });
       saveOrders(order);
 
       const result = markDeliveredByBarcode(order.deliveryBarcode!);
@@ -696,7 +717,7 @@ describe('Delivery barcode and delivery workflow', () => {
     });
 
     it('UT-BDD-085: locks all workflow stages after delivery', () => {
-      const order = createOrder();
+      const order = createOrder({ status: 'out_for_delivery' });
       saveOrders(order);
 
       const result = markDeliveredByBarcode(order.deliveryBarcode!);
@@ -709,7 +730,7 @@ describe('Delivery barcode and delivery workflow', () => {
     });
 
     it('UT-BDD-086: clears the admin unlock after delivery', () => {
-      const order = createOrder();
+      const order = createOrder({ status: 'out_for_delivery' });
       saveOrders(order);
 
       const result = markDeliveredByBarcode(order.deliveryBarcode!);
@@ -718,7 +739,7 @@ describe('Delivery barcode and delivery workflow', () => {
     });
 
     it('UT-BDD-087: records the delivery action in workflow history', () => {
-      const order = createOrder();
+      const order = createOrder({ status: 'out_for_delivery' });
       saveOrders(order);
 
       const result = markDeliveredByBarcode(
@@ -738,7 +759,7 @@ describe('Delivery barcode and delivery workflow', () => {
     });
 
     it('UT-BDD-088: saves the updated order in localStorage', () => {
-      const order = createOrder();
+      const order = createOrder({ status: 'out_for_delivery' });
       saveOrders(order);
 
       markDeliveredByBarcode(order.deliveryBarcode!);
@@ -751,7 +772,7 @@ describe('Delivery barcode and delivery workflow', () => {
     });
 
     it('UT-BDD-089: creates a notification for manager, admin and kitchen', () => {
-      const order = createOrder();
+      const order = createOrder({ status: 'out_for_delivery' });
       saveOrders(order);
 
       markDeliveredByBarcode(order.deliveryBarcode!);
@@ -772,26 +793,26 @@ describe('Delivery barcode and delivery workflow', () => {
     });
 
     it('UT-BDD-090: includes the order and barcode information in the notification', () => {
-  // Given: An order is ready for delivery
-  const order = createOrder();
-  saveOrders(order);
+      // Given: An order is out for delivery
+      const order = createOrder({ status: 'out_for_delivery' });
+      saveOrders(order);
 
-  // When: The driver confirms delivery
-  markDeliveredByBarcode(order.deliveryBarcode!, 'driver-007');
+      // When: The driver confirms delivery
+      markDeliveredByBarcode(order.deliveryBarcode!, 'driver-007');
 
-  // Then: The notification identifies the customer, order and barcode
-  const notifications = JSON.parse(
-    localStorage.getItem(NOTIFY_KEY)!,
-  );
+      // Then: The notification identifies the customer, order and barcode
+      const notifications = JSON.parse(
+        localStorage.getItem(NOTIFY_KEY)!,
+      );
 
-  expect(notifications[0].body).toContain(order.customerName);
-  expect(notifications[0].body).toContain(order.id);
-  expect(notifications[0].body).toContain(order.deliveryBarcode);
-  expect(notifications[0].body).toContain('marked delivered by driver');
-});
+      expect(notifications[0].body).toContain(order.customerName);
+      expect(notifications[0].body).toContain(order.id);
+      expect(notifications[0].body).toContain(order.deliveryBarcode);
+      expect(notifications[0].body).toContain('marked delivered by driver');
+    });
 
     it('UT-BDD-091: updates the last-order record when it matches the delivered order', () => {
-      const order = createOrder();
+      const order = createOrder({ status: 'out_for_delivery' });
 
       saveOrders(order);
       localStorage.setItem('kdc-last-order', JSON.stringify(order));
