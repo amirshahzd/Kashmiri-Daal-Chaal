@@ -2,7 +2,7 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { MenuItem } from '@/lib/data';
-import { MenuItemCard } from './MenuItemCard';
+import { MenuItemCard } from '@/components/MenuItemCard';
 
 const { addItemMock } = vi.hoisted(() => ({
   addItemMock: vi.fn(),

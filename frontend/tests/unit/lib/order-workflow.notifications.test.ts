@@ -9,7 +9,7 @@ import {
   readNotifications,
   markNotificationRead,
   markAllNotificationsRead,
-} from './order-workflow';
+} from '@/lib/order-workflow';
 
 const validNote = {
   id: 'n-1734000000000-abc12',

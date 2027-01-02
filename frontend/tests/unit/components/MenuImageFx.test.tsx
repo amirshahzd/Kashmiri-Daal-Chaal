@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { MenuImageFx } from './MenuImageFx';
+import { MenuImageFx } from '@/components/MenuImageFx';
 
 describe('MenuImageFx', () => {
   it('MIF-001: renders drink condensation effects for drinks category', () => {

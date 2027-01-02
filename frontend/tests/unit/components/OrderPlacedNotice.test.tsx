@@ -2,7 +2,7 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
-import { OrderPlacedNotice } from './OrderPlacedNotice';
+import { OrderPlacedNotice } from '@/components/OrderPlacedNotice';
 
 const { mockReplace, mockGet } = vi.hoisted(() => ({
   mockReplace: vi.fn(),

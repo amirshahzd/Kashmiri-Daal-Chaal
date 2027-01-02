@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen,} from '@testing-library/react';
 import type { MenuItem } from '@/lib/data';
 import { useLiveMenuItems } from '@/lib/use-live-menu';
-import { FeaturedPlates } from './FeaturedPlates';
+import { FeaturedPlates } from '@/components/FeaturedPlates';
 
 vi.mock('@/lib/use-live-menu', () => ({
   useLiveMenuItems: vi.fn(),

@@ -17,7 +17,7 @@ import {
   NOTIFY_KEY,
   ORDERS_EVENT,
   NOTIFY_EVENT,
-} from './order-workflow';
+} from '@/lib/order-workflow';
 
 describe('formatType', () => {
 

@@ -1,4 +1,4 @@
-﻿import React from 'react';
+import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   cleanup,
@@ -7,7 +7,7 @@ import {
   screen,
 } from '@testing-library/react';
 import Link from 'next/link';
-import { NavTooltips } from './NavTooltips';
+import { NavTooltips } from '@/components/NavTooltips';
 
 afterEach(() => {
   cleanup();
