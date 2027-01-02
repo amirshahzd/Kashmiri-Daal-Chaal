@@ -1,4 +1,3 @@
-
 import { defineConfig } from 'vitest/config';
 import path from 'path';
 
@@ -19,7 +18,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['tests/**/*.test.{ts,tsx}'],
-    setupFiles: ['./src/test/setup.ts'],
+    setupFiles: ['./tests/support/setup.ts'],
     clearMocks: true,
     restoreMocks: true,
   },
