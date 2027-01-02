@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { MenuPage } from '../pages/MenuPage';
+import { MenuPage } from './MenuPage';
 
 test('menu page displays heading, search and filter controls', async ({ page }) => {
   const menuPage = new MenuPage(page);

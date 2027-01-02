@@ -1,8 +1,7 @@
 
 import { test as base, createBdd } from 'playwright-bdd';
 import { randomInt, randomUUID } from 'node:crypto';
-import { AccountPage } from '../pages/AccountPage';
-
+import { AccountPage } from '../registration/AccountPage';
 export type RegistrationData = {
   firstName: string;
   lastName: string;

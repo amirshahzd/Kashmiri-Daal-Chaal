@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { HomePage } from '../pages/HomePage';
+import { HomePage } from './HomePage';
 
 test('homepage displays restaurant branding and navigation', async ({ page }) => {
   const homePage = new HomePage(page);

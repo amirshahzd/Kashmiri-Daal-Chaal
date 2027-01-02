@@ -15,15 +15,18 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      testDir: './e2e',
+      testDir: './Testing/UI',
       use: { ...devices['Desktop Chrome'] },
     },
     {
       ...defineBddProject({
         name: 'bdd-chromium',
-        features: './features/**/*.feature',
-        steps: './steps/**/*.ts',
-        featuresRoot: './features',
+        features: './Testing/UI/**/*.feature',
+        steps: [
+          './Testing/UI/**/*.steps.ts',
+          './Testing/UI/support/fixtures.ts',
+     ],
+        featuresRoot: './Testing/UI',
       }),
       use: { ...devices['Desktop Chrome'] },
     },
