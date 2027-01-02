@@ -6,7 +6,7 @@ import {
   ManagerStation,
   StaffNotificationBadge,
   getOrderForSlip,
-} from './OrderStation';
+} from '@/components/OrderStation';
 
 const {
   mockAdminUnlockStage,

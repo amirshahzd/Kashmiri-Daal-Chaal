@@ -21,7 +21,7 @@ describe('Environment configuration', () => {
 
     vi.resetModules();
 
-    const { env } = await import('../src/config/env');
+    const { env } = await import('../../../src/config/env');
 
     expect(env.databaseUrl).toBe(
       'postgresql://test:test@localhost:5432/test_db'
@@ -40,7 +40,7 @@ describe('Environment configuration', () => {
 
     vi.resetModules();
 
-    const { env } = await import('../src/config/env');
+    const { env } = await import('../../../src/config/env');
 
     expect(env.databaseUrl).toBe(
       'postgresql://kdc:kdc_secret@localhost:5432/kashmiri_daal_chawal'
@@ -56,7 +56,7 @@ describe('Environment configuration', () => {
     vi.resetModules();
 
     await expect(
-      import('../src/config/env')
+      import('../../../src/config/env')
     ).rejects.toThrow('Missing required env: DATABASE_URL');
   });
 });

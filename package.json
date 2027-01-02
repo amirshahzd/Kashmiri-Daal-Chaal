@@ -30,6 +30,7 @@
     "jsdom": "^29.1.1",
     "playwright-bdd": "9.2.1",
     "react": "19.1.0",
-    "react-dom": "19.1.0"
+    "react-dom": "19.1.0",
+    "typescript": "^5.9.3"
   }
 }

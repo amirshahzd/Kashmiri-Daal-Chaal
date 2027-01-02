@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { AccountPage } from '../pages/AccountPage';
-
+import { AccountPage } from './AccountPage';
 test('REG-001: registration page displays all required fields', async ({ page }) => {
   const accountPage = new AccountPage(page);
 

@@ -7,7 +7,7 @@ import {
   screen,
   act,
 } from '@testing-library/react';
-import { PaymentTerminal } from './PaymentTerminal';
+import { PaymentTerminal } from '@/components/PaymentTerminal';
 
 // Mock currency formatting so tests do not depend on the data module.
 vi.mock('@/lib/data', () => ({

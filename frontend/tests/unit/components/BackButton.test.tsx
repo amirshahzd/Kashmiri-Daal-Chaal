@@ -6,7 +6,7 @@ import {
   BackButton,
   HomeButton,
   goToPreviousPage,
-} from './BackButton';
+} from '@/components/BackButton';
 
 vi.mock('next/navigation', () => ({
   usePathname: vi.fn(),
